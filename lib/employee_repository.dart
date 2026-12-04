@@ -1,4 +1,7 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'auth_manager.dart';
 // AJOUTER tout en haut, avant la classe EmployeeRepository
 class SupabaseUnavailableException implements Exception {
   final String message;
@@ -15,12 +18,16 @@ enum ResultatEnregistrementEvaluation {
   recalageNouvelleNoteConservee,
   /// Recalage : la note déjà existante ce jour était plus haute ou égale, rien n'est changé.
   recalageAncienneNoteConservee,
-  /// Agent déjà au quota mensuel de jours évalués : cette évaluation est ignorée.
+  /// Quota déjà atteint et aucun jour existant n'était moins bien noté : ignorée.
   quotaAtteintIgnore,
+  /// Quota déjà atteint MAIS cette note est meilleure que le jour le plus
+  /// faible déjà compté ce mois-ci : ce jour-là a été remplacé par celui-ci,
+  /// pour que le nombre de jours comptés reste égal au quota.
+  quotaAtteintRemplaceMoinsBonne,
 }
 
 
-class EmployeeRepository {
+class EmployeeRepository extends ChangeNotifier {
   // Instance Supabase
   final SupabaseClient _supabase = Supabase.instance.client;
   
@@ -30,20 +37,202 @@ class EmployeeRepository {
   // Liste locale synchronisée pour l'UI
   final List<Map<String, dynamic>> employees = [];
 
-  /// Initialise les données en récupérant les agents et leurs évaluations depuis Supabase
+  // Garde-fou pour ne lancer la purge automatique du journal qu'une seule
+  // fois par session (pas à chaque appel de init(), qui peut être rappelé
+  // plusieurs fois pendant que l'app tourne).
+  bool _purgeJournalDejaLancee = false;
+
+  /// Initialise les données en récupérant les agents et leurs évaluations
+  /// depuis Supabase, puis PRÉVIENT tous les écrans abonnés (via
+  /// ChangeNotifier) qu'ils doivent se rafraîchir — c'est ce mécanisme qui
+  /// permet un rafraîchissement instantané après une action d'un rep, d'un
+  /// sup ou d'un DEX, sans avoir à se déconnecter/reconnecter.
+  ///
+  /// IMPORTANT : fusionne les données fraîches dans les Map existantes
+  /// (par id) plutôt que de remplacer toute la liste. Ça préserve
+  /// l'identité des objets ET toute clé locale non persistée en base
+  /// (ex : isValidated/evaluationScore/evaluationSelections d'une session
+  /// d'évaluation en cours côté sup) — sinon, un rafraîchissement
+  /// déclenché par l'action de QUELQU'UN D'AUTRE ailleurs dans l'appli
+  /// effacerait le travail non enregistré de tout le monde.
   Future<void> init() async {
     try {
       // Récupère les agents et inclut les évaluations liées (jointure)
       final List<dynamic> response = await _supabase
           .from('agents')
           .select('*, evaluations(*)');
+      final fresh = List<Map<String, dynamic>>.from(response);
+      final freshIds = fresh.map((e) => e['id'].toString()).toSet();
 
-      employees
-        ..clear()
-        ..addAll(List<Map<String, dynamic>>.from(response));
+      for (final freshAgent in fresh) {
+        final id = freshAgent['id'].toString();
+        final existingIndex = employees.indexWhere((e) => e['id'].toString() == id);
+        if (existingIndex == -1) {
+          employees.add(freshAgent);
+        } else {
+          // .addAll ne fait qu'ajouter/écraser les clés présentes dans
+          // freshAgent — les clés locales absentes de la réponse Supabase
+          // (isValidated, evaluationScore, evaluationSelections...) restent
+          // intactes sur l'objet existant.
+          employees[existingIndex].addAll(freshAgent);
+        }
+      }
+      // Retire les agents supprimés côté serveur depuis le dernier chargement.
+      employees.removeWhere((e) => !freshIds.contains(e['id'].toString()));
+
+      // Purge automatique du journal d'activité (>30 jours), une seule
+      // fois par session, en tâche de fond : n'attend jamais et n'échoue
+      // jamais bruyamment (voir purgerJournalAncien).
+      if (!_purgeJournalDejaLancee) {
+        _purgeJournalDejaLancee = true;
+        unawaited(purgerJournalAncien());
+      }
+
+      notifyListeners();
     } catch (e) {
       
       // Optionnel : charger des données par défaut si la connexion échoue
+    }
+  }
+
+  // ============================================================
+  //   JOURNAL D'ACTIVITÉ (audit) — qui a fait quoi, quand
+  // ============================================================
+  //
+  // Centralisé ici plutôt que dans chaque écran : toutes les mutations
+  // (agents, évaluations, déblocages, quota) passent déjà par cette classe,
+  // donc c'est le point unique le plus fiable pour tout tracer, sans
+  // dépendre de ce que fait chaque widget d'appel.
+  //
+  // Table Supabase attendue (à créer) :
+  //   create table journal_activite (
+  //     id uuid primary key default gen_random_uuid(),
+  //     cree_le timestamptz not null default now(),
+  //     compte text,
+  //     role text,
+  //     action text not null,        -- creation | modification | suppression | deblocage | blocage
+  //     cible_type text not null,    -- agent | evaluation | deblocage | quota | session
+  //     cible_id text,
+  //     cible_libelle text,
+  //     ville text,
+  //     service text,
+  //     details jsonb
+  //   );
+  //
+  // Index recommandés (voir purge_journal.sql) :
+  //   create index idx_journal_cree_le on journal_activite (cree_le);
+  //   create index idx_journal_compte on journal_activite (compte);
+  //   create index idx_journal_cible_type on journal_activite (cible_type);
+  //   create index idx_journal_ville on journal_activite (ville);
+
+  /// Supprime les entrées du journal d'activité vieilles de plus de
+  /// [joursConserves] jours (30 par défaut = 1 mois). Appelée
+  /// automatiquement une fois par session au démarrage (voir init()), donc
+  /// jamais besoin d'y penser manuellement. Best-effort et silencieuse,
+  /// comme le reste de la journalisation : un échec ici ne doit jamais
+  /// perturber le reste de l'application.
+  Future<void> purgerJournalAncien({int joursConserves = 30}) async {
+    try {
+      final seuil = DateTime.now().subtract(Duration(days: joursConserves));
+      await _supabase
+          .from('journal_activite')
+          .delete()
+          .lt('cree_le', seuil.toIso8601String());
+    } catch (_) {
+      // Silencieux et volontaire, comme _journaliser.
+    }
+  }
+
+  /// Enregistre un évènement dans le journal d'activité. Best-effort : un
+  /// échec de journalisation ne doit JAMAIS faire échouer l'action métier
+  /// réelle (l'agent/évaluation est déjà modifié quand on journalise).
+  Future<void> _journaliser({
+    required String action,
+    required String cibleType,
+    String? cibleId,
+    String? cibleLibelle,
+    String? ville,
+    String? service,
+    Map<String, dynamic>? details,
+  }) async {
+    try {
+      await _supabase.from('journal_activite').insert({
+        'compte': AuthManager.currentUserID ?? 'inconnu',
+        'role': AuthManager.currentUserRole,
+        'action': action,
+        'cible_type': cibleType,
+        'cible_id': cibleId,
+        'cible_libelle': cibleLibelle,
+        'ville': ville,
+        'service': service,
+        'details': details ?? {},
+      });
+    } catch (_) {
+      // Silencieux et volontaire : la journalisation ne doit jamais
+      // remonter d'erreur à l'utilisateur ni annuler son action.
+    }
+  }
+
+  /// Wrapper public de _journaliser, pour que d'autres classes (ex:
+  /// AuthManager, pour les évènements liés aux comptes : connexion,
+  /// création/modification de compte, changement de mot de passe...)
+  /// puissent journaliser sans dupliquer la logique d'accès à Supabase.
+  Future<void> journaliserActivite({
+    required String action,
+    required String cibleType,
+    String? cibleId,
+    String? cibleLibelle,
+    String? ville,
+    String? service,
+    Map<String, dynamic>? details,
+  }) {
+    return _journaliser(
+      action: action,
+      cibleType: cibleType,
+      cibleId: cibleId,
+      cibleLibelle: cibleLibelle,
+      ville: ville,
+      service: service,
+      details: details,
+    );
+  }
+
+  /// Recherche paginée dans le journal d'activité, filtres tous optionnels
+  /// et combinables. Tri du plus récent au plus ancien.
+  Future<List<Map<String, dynamic>>> rechercherJournal({
+    String? compte,
+    String? action,
+    String? cibleType,
+    String? ville,
+    DateTime? dateDebut,
+    DateTime? dateFin,
+    int limit = 300,
+  }) async {
+    try {
+      dynamic query = _supabase.from('journal_activite').select();
+      if (compte != null && compte.isNotEmpty) {
+        query = query.ilike('compte', '%$compte%');
+      }
+      if (action != null && action.isNotEmpty) {
+        query = query.eq('action', action);
+      }
+      if (cibleType != null && cibleType.isNotEmpty) {
+        query = query.eq('cible_type', cibleType);
+      }
+      if (ville != null && ville.isNotEmpty) {
+        query = query.eq('ville', ville);
+      }
+      if (dateDebut != null) {
+        query = query.gte('cree_le', dateDebut.toIso8601String());
+      }
+      if (dateFin != null) {
+        query = query.lte('cree_le', dateFin.toIso8601String());
+      }
+      final List<dynamic> response =
+          await query.order('cree_le', ascending: false).limit(limit);
+      return List<Map<String, dynamic>>.from(response);
+    } catch (e) {
+      throw Exception("Erreur de chargement du journal : $e");
     }
   }
 
@@ -83,6 +272,14 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
       'genre': employee['genre'],
     });
     await init();
+    _journaliser(
+      action: 'creation',
+      cibleType: 'agent',
+      cibleLibelle: "${employee['nom']} ${employee['prenom']}",
+      ville: employee['ville']?.toString(),
+      service: employee['service']?.toString(),
+      details: {'fonction': employee['fonction']},
+    );
   } catch (e) {
     
     throw SupabaseUnavailableException(
@@ -100,6 +297,9 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
   String? evaluateur,
   String? vacation,          // ← AJOUTER : vacation de la session
   DateTime? dateEvaluation,  // ← AJOUTER : date visée (peut être antidatée)
+  String? gdv,               // ← GDV de la vacation
+  String? poste,             // ← Front Office / Back Office
+  String? numeroVol,         // ← Numéro de vol
 }) async {
   try {
     await _supabase.from('evaluations').insert({
@@ -112,7 +312,16 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
       'date_evaluation': (dateEvaluation ?? DateTime.now())
           .toIso8601String()
           .substring(0, 10),
+      'gdv': gdv ?? '',
+      'poste': poste ?? '',
+      'numero_vol': numeroVol ?? '',
     });
+    _journaliser(
+      action: 'creation',
+      cibleType: 'evaluation',
+      cibleLibelle: _libelleAgent(agentId),
+      details: {'score': scoreTotal, 'evaluateur': evaluateur, 'vacation': vacation},
+    );
   } catch (e) {
     throw Exception("Erreur d'enregistrement de l'évaluation : $e");
   }
@@ -169,8 +378,35 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
         'score': scoreTotal,
         'items_evalues': items,
       }).eq('id', evaluationId);
+      _journaliser(
+        action: 'modification',
+        cibleType: 'evaluation',
+        cibleId: evaluationId,
+        details: {'nouveau_score': scoreTotal},
+      );
+      await init();
     } catch (e) {
       throw Exception("Erreur de modification de l'évaluation : $e");
+    }
+  }
+
+  /// Supprime définitivement une évaluation déjà enregistrée.
+  /// Le contrôle des 48h / du déblocage doit être fait par l'appelant
+  /// AVANT d'appeler cette méthode (voir estDebloque), exactement comme
+  /// pour modifierEvaluation.
+  Future<void> supprimerEvaluation({
+    required String evaluationId,
+  }) async {
+    try {
+      await _supabase.from('evaluations').delete().eq('id', evaluationId);
+      _journaliser(
+        action: 'suppression',
+        cibleType: 'evaluation',
+        cibleId: evaluationId,
+      );
+      await init();
+    } catch (e) {
+      throw Exception("Erreur de suppression de l'évaluation : $e");
     }
   }
 
@@ -196,6 +432,18 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
         'debloque_par': debloquePar,
         'expire_le': DateTime.now().add(validite).toIso8601String(),
       });
+      _journaliser(
+        action: 'deblocage',
+        cibleType: 'deblocage',
+        ville: ville,
+        service: service,
+        details: {
+          'date_cible': dateCible.toIso8601String().substring(0, 10),
+          'vacation': vacation,
+          'debloque_par': debloquePar,
+        },
+      );
+      notifyListeners();
     } catch (e) {
       throw Exception("Erreur lors du déblocage : $e");
     }
@@ -228,6 +476,8 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
   Future<void> annulerDeblocage(String id) async {
     try {
       await _supabase.from('deblocages_evaluation').delete().eq('id', id);
+      _journaliser(action: 'blocage', cibleType: 'deblocage', cibleId: id);
+      notifyListeners();
     } catch (e) {
       throw Exception("Erreur lors du blocage : $e");
     }
@@ -313,6 +563,12 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
     if (evaluationIds.isEmpty) return;
     try {
       await _supabase.from('evaluations').delete().inFilter('id', evaluationIds);
+      _journaliser(
+        action: 'suppression',
+        cibleType: 'session',
+        details: {'nombre_evaluations': evaluationIds.length},
+      );
+      await init();
     } catch (e) {
       throw Exception("Erreur de suppression de la session : $e");
     }
@@ -345,6 +601,19 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
     return int.tryParse(row['valeur'].toString());
   }
 
+  /// Quota mensuel de jours d'évaluation, calculé AUTOMATIQUEMENT selon le
+  /// nombre de jours du mois concerné, en retirant 8 jours de repos :
+  /// 31 jours → 23, 30 jours → 22, 29 jours (février bissextile) → 21,
+  /// 28 jours → 20. C'est ce quota qui est utilisé partout dans
+  /// l'application (contrôle à l'enregistrement, badge "jours évalués",
+  /// classements) — un éventuel quota manuel stocké via
+  /// setMaxJoursEvaluation n'est plus pris en compte.
+  int quotaJoursEvaluationPourMois(int annee, int mois) {
+    final joursDansLeMois = DateTime(annee, mois + 1, 0).day;
+    final quota = joursDansLeMois - 8;
+    return quota < 0 ? 0 : quota;
+  }
+
   /// Définit le quota mensuel de jours d'évaluation par agent.
   Future<void> setMaxJoursEvaluation(int valeur, String modifiePar) async {
     try {
@@ -354,6 +623,11 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
         'modifie_par': modifiePar,
         'modifie_le': DateTime.now().toIso8601String(),
       });
+      _journaliser(
+        action: 'modification',
+        cibleType: 'quota',
+        details: {'nouvelle_valeur': valeur, 'modifie_par': modifiePar},
+      );
     } catch (e) {
       throw Exception("Erreur lors de la mise à jour du quota : $e");
     }
@@ -363,8 +637,100 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
   Future<void> supprimerQuota() async {
     try {
       await _supabase.from('parametres_systeme').delete().eq('cle', _cleQuota);
+      _journaliser(action: 'suppression', cibleType: 'quota');
     } catch (e) {
       throw Exception("Erreur lors de la suppression du quota : $e");
+    }
+  }
+
+  // ============================================================
+  //   DÉCISION DEX : "MEILLEUR AGENT DU MOIS" FORCÉ
+  // ============================================================
+  //
+  // Permet au DEX de désigner manuellement le "Meilleur Agent du mois"
+  // pour une ville et un mois donnés, en plus/à la place du résultat
+  // automatique. N'altère AUCUNE évaluation existante : c'est une décision
+  // d'affichage distincte, clairement identifiée dans l'UI par la mention
+  // "par Décision collégiale souveraine".
+  //
+  // Table Supabase attendue (à créer) :
+  //   create table decisions_direction (
+  //     id uuid primary key default gen_random_uuid(),
+  //     ville text not null,
+  //     mois_cle text not null,   -- 'AAAA-MM', ou 'TOUS' pour le cumul
+  //     agent_id text not null,
+  //     note_forcee numeric not null,
+  //     decide_par text,
+  //     cree_le timestamptz not null default now(),
+  //     unique (ville, mois_cle)
+  //   );
+
+  Future<void> definirMeilleurAgentForce({
+    required String ville,
+    required String moisCle,
+    required String agentId,
+    required double noteForcee,
+    required String decidePar,
+  }) async {
+    try {
+      await _supabase.from('decisions_direction').upsert(
+        {
+          'ville': ville,
+          'mois_cle': moisCle,
+          'agent_id': agentId,
+          'note_forcee': noteForcee,
+          'decide_par': decidePar,
+        },
+        onConflict: 'ville,mois_cle',
+      );
+      _journaliser(
+        action: 'modification',
+        cibleType: 'decision_direction',
+        cibleLibelle: _libelleAgent(agentId),
+        ville: ville,
+        details: {'mois_cle': moisCle, 'note_forcee': noteForcee, 'decide_par': decidePar},
+      );
+      notifyListeners();
+    } catch (e) {
+      throw Exception("Erreur lors de l'enregistrement de la décision : $e");
+    }
+  }
+
+  Future<void> retirerMeilleurAgentForce({
+    required String ville,
+    required String moisCle,
+  }) async {
+    try {
+      await _supabase
+          .from('decisions_direction')
+          .delete()
+          .eq('ville', ville)
+          .eq('mois_cle', moisCle);
+      _journaliser(
+        action: 'suppression',
+        cibleType: 'decision_direction',
+        ville: ville,
+        details: {'mois_cle': moisCle},
+      );
+      notifyListeners();
+    } catch (e) {
+      throw Exception("Erreur lors du retrait de la décision : $e");
+    }
+  }
+
+  Future<Map<String, dynamic>?> getMeilleurAgentForce({
+    required String ville,
+    required String moisCle,
+  }) async {
+    try {
+      return await _supabase
+          .from('decisions_direction')
+          .select()
+          .eq('ville', ville)
+          .eq('mois_cle', moisCle)
+          .maybeSingle();
+    } catch (e) {
+      return null;
     }
   }
 
@@ -418,6 +784,19 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
   /// - Quota mensuel : si l'agent a déjà atteint le nombre de jours
   ///   d'évaluation autorisés ce mois-ci ET que cette date est un nouveau
   ///   jour pour lui, l'évaluation est ignorée (non enregistrée).
+  ///
+  /// gdv / poste / numeroVol : infos de contexte de la vacation (renseignées
+  /// une fois par session côté UI), persistées sur chaque évaluation pour
+  /// être consultables par les reps dans le popup "Détails de l'évaluation".
+  /// Libellé lisible d'un agent pour le journal (nom + prénom), retombe sur
+  /// l'id brut si l'agent n'est pas (encore) dans le cache local.
+  String _libelleAgent(String agentId) {
+    final match = employees.where((e) => e['id'].toString() == agentId);
+    if (match.isEmpty) return agentId;
+    final a = match.first;
+    return "${a['nom'] ?? ''} ${a['prenom'] ?? ''}".trim();
+  }
+
   Future<ResultatEnregistrementEvaluation> enregistrerEvaluationControlee({
     required String agentId,
     required double scoreTotal,
@@ -426,6 +805,9 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
     String? evaluateur,
     String? vacation,
     required DateTime dateEvaluation,
+    String? gdv,
+    String? poste,
+    String? numeroVol,
   }) async {
     final iso = dateEvaluation.toIso8601String().substring(0, 10);
 
@@ -457,19 +839,101 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
             'evaluateur': evaluateur ?? '',
             'vacation': vacation ?? '',
             'date_evaluation': iso,
+            'gdv': gdv ?? '',
+            'poste': poste ?? '',
+            'numero_vol': numeroVol ?? '',
           });
+          _journaliser(
+            action: 'creation',
+            cibleType: 'evaluation',
+            cibleLibelle: _libelleAgent(agentId),
+            details: {
+              'score': scoreTotal,
+              'evaluateur': evaluateur,
+              'vacation': vacation,
+              'recalage': true,
+              'commentaire': commentaire,
+            },
+          );
           return ResultatEnregistrementEvaluation.recalageNouvelleNoteConservee;
         }
         // La note existante était déjà meilleure ou égale : on ne fait rien.
         return ResultatEnregistrementEvaluation.recalageAncienneNoteConservee;
       }
 
-      // 2) Nouveau jour pour cet agent : vérifier le quota mensuel.
-      final maxJours = await getMaxJoursEvaluation();
-      if (maxJours != null) {
-        final joursEvalues =
-            await compterJoursEvaluesDuMois(agentId, dateEvaluation);
-        if (joursEvalues >= maxJours) {
+      // 2) Nouveau jour pour cet agent : vérifier le quota mensuel,
+      // calculé automatiquement pour CE mois (jours du mois - 8 jours de
+      // repos). Si le quota est déjà atteint (agent ayant travaillé sur un
+      // jour de repos, par exemple), on ne rejette plus systématiquement :
+      // on compare cette note au jour le moins bien noté déjà compté ce
+      // mois-ci, et on le remplace si cette nouvelle note est meilleure —
+      // le nombre de jours comptés reste ainsi égal au quota pour tout le
+      // monde, sans pénaliser une performance réellement meilleure.
+      // Le quota manuel (configuré via setMaxJoursEvaluation, écran
+      // "Déblocage évaluations") prend le pas s'il est défini ; sinon,
+      // calcul automatique pour ce mois précis (jours du mois - 8 repos).
+      final quotaManuel = await getMaxJoursEvaluation();
+      final quota = quotaManuel ??
+          quotaJoursEvaluationPourMois(dateEvaluation.year, dateEvaluation.month);
+      if (quota > 0) {
+        final premierJourMois = DateTime(dateEvaluation.year, dateEvaluation.month, 1);
+        final dernierJourMois = DateTime(dateEvaluation.year, dateEvaluation.month + 1, 0);
+        final moisRows = await _supabase
+            .from('evaluations')
+            .select('id, score, date_evaluation')
+            .eq('agent_id', agentId)
+            .gte('date_evaluation', premierJourMois.toIso8601String().substring(0, 10))
+            .lte('date_evaluation', dernierJourMois.toIso8601String().substring(0, 10));
+
+        if (moisRows.length >= quota) {
+          Map<String, dynamic>? pireJour;
+          double pireScore = double.infinity;
+          for (final r in moisRows) {
+            final s = (r['score'] as num?)?.toDouble() ?? 0.0;
+            if (s < pireScore) {
+              pireScore = s;
+              pireJour = r;
+            }
+          }
+
+          if (pireJour != null && scoreTotal > pireScore) {
+            // Cette note dépasse le jour le plus faible déjà compté : il
+            // est remplacé par cette nouvelle évaluation.
+            await _supabase.from('evaluations').delete().eq('id', pireJour['id']);
+            await _supabase.from('evaluations').insert({
+              'agent_id': agentId,
+              'score': scoreTotal,
+              'commentaire': commentaire ?? '',
+              'items_evalues': items,
+              'evaluateur': evaluateur ?? '',
+              'vacation': vacation ?? '',
+              'date_evaluation': iso,
+              'gdv': gdv ?? '',
+              'poste': poste ?? '',
+              'numero_vol': numeroVol ?? '',
+            });
+            _journaliser(
+              action: 'creation',
+              cibleType: 'evaluation',
+              cibleLibelle: _libelleAgent(agentId),
+              details: {
+                'score': scoreTotal,
+                'evaluateur': evaluateur,
+                'vacation': vacation,
+                'quota': quota,
+                'jour_remplace': pireJour['date_evaluation'],
+                'ancien_score_remplace': pireScore,
+              },
+            );
+            return ResultatEnregistrementEvaluation.quotaAtteintRemplaceMoinsBonne;
+          }
+
+          _journaliser(
+            action: 'quota_atteint',
+            cibleType: 'evaluation',
+            cibleLibelle: _libelleAgent(agentId),
+            details: {'quota': quota, 'evaluateur': evaluateur, 'score_propose': scoreTotal},
+          );
           return ResultatEnregistrementEvaluation.quotaAtteintIgnore;
         }
       }
@@ -483,7 +947,20 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
         'evaluateur': evaluateur ?? '',
         'vacation': vacation ?? '',
         'date_evaluation': iso,
+        'gdv': gdv ?? '',
+        'poste': poste ?? '',
+        'numero_vol': numeroVol ?? '',
       });
+      _journaliser(
+        action: 'creation',
+        cibleType: 'evaluation',
+        cibleLibelle: _libelleAgent(agentId),
+        details: {
+          'score': scoreTotal,
+          'evaluateur': evaluateur,
+          'vacation': vacation,
+        },
+      );
       return ResultatEnregistrementEvaluation.insere;
     } catch (e) {
       throw Exception("Erreur d'enregistrement contrôlé de l'évaluation : $e");
@@ -533,6 +1010,14 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
       'date_embauche': employee['dateEmbauche'],
     }).eq('id', employee['id']);
     await init();
+    _journaliser(
+      action: 'modification',
+      cibleType: 'agent',
+      cibleId: employee['id']?.toString(),
+      cibleLibelle: "${employee['nom']} ${employee['prenom']}",
+      ville: employee['ville']?.toString(),
+      service: employee['service']?.toString(),
+    );
   } catch (e) {
     
     throw SupabaseUnavailableException(
@@ -543,8 +1028,21 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
   /// Supprime un agent (la suppression en cascade doit être activée sur Supabase pour les évaluations)
  Future<void> removeEmployee(String id) async {
   try {
+    final match = employees.where((e) => e['id'] == id);
+    final agentAvant = match.isNotEmpty ? match.first : null;
     await _supabase.from('agents').delete().eq('id', id);
     employees.removeWhere((e) => e['id'] == id);
+    _journaliser(
+      action: 'suppression',
+      cibleType: 'agent',
+      cibleId: id,
+      cibleLibelle: agentAvant != null
+          ? "${agentAvant['nom']} ${agentAvant['prenom']}"
+          : id,
+      ville: agentAvant?['ville']?.toString(),
+      service: agentAvant?['service']?.toString(),
+    );
+    notifyListeners();
   } catch (e) {
     
     throw SupabaseUnavailableException(
@@ -596,6 +1094,13 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
           .eq('ville', ville)
           .eq('service', service);
     }
+    _journaliser(
+      action: 'suppression',
+      cibleType: 'reset_service',
+      ville: ville,
+      cibleLibelle: services.join(', '),
+      details: {'services': services, 'nombre_agents': ids.length},
+    );
     
 
     await init();
@@ -605,6 +1110,34 @@ Future<void> addEmployee(Map<String, dynamic> employee) async {
   }
 }
 
-
+Future<List<Map<String, dynamic>>> getEmployeesByCityAndService(String city, String service) async {
+  final employees = await _supabase.from('employees').select('*');
+  final parService = <String, List<Map<String, dynamic>>>{};
+  for (final emp in employees) {
+    final service = emp['service'] ?? 'Autre';
+    parService.putIfAbsent(service, () => []).add(emp);
+  }
+  for (final liste in parService.values) {
+    liste.sort((a, b) {
+      final serviceCompare = (a['service'] ?? '').toString().toLowerCase()
+          .compareTo((b['service'] ?? '').toString().toLowerCase());
+      if (serviceCompare != 0) return serviceCompare;
+      return (a['nom'] ?? '').toString().toLowerCase()
+          .compareTo((b['nom'] ?? '').toString().toLowerCase());
+    });
+  }
+  final employeesByCityAndService = parService.values
+      .expand((e) => e)
+      .where((e) => e['ville'] == city)
+      .toList()
+    ..sort((a, b) {
+      final serviceCompare = (a['service'] ?? '').toString().toLowerCase()
+          .compareTo((b['service'] ?? '').toString().toLowerCase());
+      if (serviceCompare != 0) return serviceCompare;
+      return (a['nom'] ?? '').toString().toLowerCase()
+          .compareTo((b['nom'] ?? '').toString().toLowerCase());
+    });
+  return employeesByCityAndService;
+}
 
 }
