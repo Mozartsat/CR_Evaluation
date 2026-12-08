@@ -144,6 +144,8 @@ class _ComptesViewState extends State<ComptesView> {
     final List<String> services = List<String>.from((compte['services'] as List?) ?? const []);
 
     final Set<String> modulesAutorises = AuthManager.effectiveModulesForAccount(compte);
+    final Set<String> flightRights = AuthManager.effectiveFlightReportRightsForAccount(compte);
+    final bool hasFlightReport = role == 'admin' || modulesAutorises.contains('flight_report');
 
     final bool actif = compte['actif'] != false;
     final bool bloque = compte['bloque'] == true;
@@ -291,6 +293,55 @@ class _ComptesViewState extends State<ComptesView> {
                     );
                   }).toList(),
                 ),
+
+                if (hasFlightReport) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (flightRights.isEmpty)
+                        _badge('Flight Report : Formulaire unique service', const Color(0xFF38BDF8))
+                      else
+                        ...AuthManager.availableFlightReportRights.map((r) {
+                          final active = role == 'admin' || flightRights.contains(r['code']);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? const Color(0xFF0C4A6E).withOpacity(0.45)
+                                  : Colors.white.withOpacity(0.03),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: active
+                                    ? const Color(0xFF38BDF8).withOpacity(0.55)
+                                    : Colors.white10,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  active ? Icons.verified_user_outlined : Icons.lock_outline,
+                                  size: 10.5,
+                                  color: active ? const Color(0xFF38BDF8) : Colors.white24,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  r['label']!,
+                                  style: TextStyle(
+                                    color: active ? const Color(0xFFBAE6FD) : Colors.white30,
+                                    fontSize: 9.2,
+                                    fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ],
 
                 if (dernierLogin != null) ...[
                   const SizedBox(height: 6),
@@ -576,6 +627,12 @@ class _ComptesViewState extends State<ComptesView> {
         ? {'cr_evaluation', 'conges', 'deblocage', 'retards', 'dashboard'}
         : AuthManager.effectiveModulesForAccount(compte);
 
+    final Set<String> flightRights = estCreation
+        ? (role == 'admin' || role == 'dex' || role == 'rep'
+            ? {'fr_rep_sync', 'fr_pdf', 'fr_lock'}
+            : <String>{})
+        : AuthManager.effectiveFlightReportRightsForAccount(compte);
+
     String? erreur;
     bool enCours = false;
 
@@ -605,6 +662,7 @@ class _ComptesViewState extends State<ComptesView> {
                   ville: ville,
                   services: services.toList(),
                   modules: modules.toList(),
+                  flightRights: flightRights.toList(),
                 );
               } else {
                 await AuthManager.modifierDroitsCompte(
@@ -619,10 +677,20 @@ class _ComptesViewState extends State<ComptesView> {
                   compteId: compte['id'].toString(),
                   identifiantPourJournal: identifiantCtrl.text.trim(),
                   modules: modules.toList(),
+                  flightRights: flightRights.toList(),
                 );
 
-                if (identifiantCtrl.text.trim().toLowerCase() ==
-                    (AuthManager.currentUserID ?? '').toLowerCase()) {
+                final oldPw = (compte['mot_de_passe'] ?? '').toString();
+                if (motDePasseCtrl.text.trim().isNotEmpty &&
+                    motDePasseCtrl.text != oldPw) {
+                  await AuthManager.adminChangerMotDePasse(
+                    compteId: compte['id'].toString(),
+                    nouveauMotDePasse: motDePasseCtrl.text,
+                  );
+                }
+
+                if (identifiantCtrl.text.trim() ==
+                    (AuthManager.currentUserID ?? '')) {
                   await AuthManager.refreshCurrentUser();
                 }
               }
@@ -686,7 +754,15 @@ class _ComptesViewState extends State<ComptesView> {
                         return ChoiceChip(
                           label: Text(r.toUpperCase()),
                           selected: selected,
-                          onSelected: (_) => setModalState(() => role = r),
+                          onSelected: (_) => setModalState(() {
+                            role = r;
+                            if (estCreation) {
+                              flightRights.clear();
+                              if (r == 'admin' || r == 'dex' || r == 'rep') {
+                                flightRights.addAll(['fr_rep_sync', 'fr_pdf', 'fr_lock']);
+                              }
+                            }
+                          }),
                           backgroundColor: Colors.white.withOpacity(0.05),
                           selectedColor: _couleurRole(r).withOpacity(0.25),
                           labelStyle: TextStyle(
@@ -813,6 +889,111 @@ class _ComptesViewState extends State<ComptesView> {
                         ),
                       );
                     }),
+
+                    if (role == 'admin' || modules.contains('flight_report')) ...[
+                      const SizedBox(height: 16),
+                      const Divider(color: Colors.white12),
+                      const SizedBox(height: 8),
+                      const Row(
+                        children: [
+                          Icon(Icons.flight_takeoff, color: Color(0xFF38BDF8), size: 16),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              "Droits détaillés — Flight Report",
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (role != 'admin')
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            ActionChip(
+                              label: const Text("Formulaire unique", style: TextStyle(fontSize: 10)),
+                              backgroundColor: Colors.white.withOpacity(0.06),
+                              labelStyle: const TextStyle(color: Colors.white70),
+                              side: const BorderSide(color: Colors.white12),
+                              onPressed: () => setModalState(() => flightRights.clear()),
+                            ),
+                            ActionChip(
+                              label: const Text("Synchro REP + PDF", style: TextStyle(fontSize: 10)),
+                              backgroundColor: const Color(0xFF0C4A6E).withOpacity(0.55),
+                              labelStyle: const TextStyle(color: Color(0xFFBAE6FD), fontWeight: FontWeight.bold),
+                              side: BorderSide(color: const Color(0xFF38BDF8).withOpacity(0.45)),
+                              onPressed: () => setModalState(() {
+                                flightRights
+                                  ..clear()
+                                  ..addAll(['fr_rep_sync', 'fr_pdf']);
+                              }),
+                            ),
+                            ActionChip(
+                              label: const Text("Complet (Niveau REP)", style: TextStyle(fontSize: 10)),
+                              backgroundColor: const Color(0xFF241442),
+                              labelStyle: const TextStyle(color: Color(0xFFD8B4FE), fontWeight: FontWeight.bold),
+                              side: BorderSide(color: const Color(0xFFA855F7).withOpacity(0.45)),
+                              onPressed: () => setModalState(() {
+                                flightRights
+                                  ..clear()
+                                  ..addAll(['fr_rep_sync', 'fr_pdf', 'fr_lock']);
+                              }),
+                            ),
+                          ],
+                        ),
+                      const SizedBox(height: 8),
+                      ...AuthManager.availableFlightReportRights.map((r) {
+                        final code = r['code']!;
+                        final label = r['label']!;
+                        final desc = r['desc']!;
+                        final isChecked = role == 'admin' ? true : flightRights.contains(code);
+
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: isChecked
+                                ? const Color(0xFF0C4A6E).withOpacity(0.45)
+                                : Colors.white.withOpacity(0.02),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isChecked
+                                  ? const Color(0xFF38BDF8).withOpacity(0.5)
+                                  : Colors.white.withOpacity(0.05),
+                            ),
+                          ),
+                          child: CheckboxListTile(
+                            value: isChecked,
+                            activeColor: const Color(0xFF0284C7),
+                            checkColor: Colors.white,
+                            title: Text(
+                              label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            subtitle: Text(
+                              desc,
+                              style: const TextStyle(color: Colors.white38, fontSize: 10.5),
+                            ),
+                            onChanged: role == 'admin'
+                                ? null
+                                : (val) => setModalState(() {
+                                      if (val == true) {
+                                        flightRights.add(code);
+                                      } else {
+                                        flightRights.remove(code);
+                                      }
+                                    }),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                            dense: true,
+                          ),
+                        );
+                      }),
+                    ],
 
                     if (erreur != null) ...[
                       const SizedBox(height: 12),

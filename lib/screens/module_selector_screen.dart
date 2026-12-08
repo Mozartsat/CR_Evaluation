@@ -98,15 +98,20 @@ class _ModuleSelectorScreenState extends State<ModuleSelectorScreen> {
     if (!AuthManager.canAccessModule('flight_report')) {
       return 'Accès désactivé par l’administrateur';
     }
+    final pdfSuffix =
+        AuthManager.canDownloadFlightReportPdf ? ' · Impression & PDF' : '';
     switch (AuthManager.flightReportProfile) {
       case 'supkp':
-        return 'Passage : Parts 2 (Passage), 4 (Arr) & 3 (Dép)';
+        return 'Passage : Parts 2 (Passage), 4 (Arr) & 3 (Dép)$pdfSuffix';
       case 'supops':
-        return 'Opérations : Infos Vol, Parts 2 (Opérations/Fret), 6 (Arr), 5 (Dép) & DL';
+        return 'Opérations : Infos Vol, Parts 2 (Opérations/Fret), 6 (Arr), 5 (Dép) & DL$pdfSuffix';
       case 'suppiste':
-        return 'Piste : Parts 8 (Arr) & 7 (Dép)';
+        return 'Piste : Parts 8 (Arr) & 7 (Dép)$pdfSuffix';
       case 'rep_dex':
-        return 'Accès complet Parts 1 à 9 · Impression & PDF';
+        if (AuthManager.canLockFlightReport) {
+          return 'Accès complet Parts 1 à 9 · Impression, PDF & Verrouillage';
+        }
+        return 'Formulaire synchronisé REP (Parts 1 à 9)$pdfSuffix';
       default:
         return 'Non habilité pour le module Flight Report';
     }

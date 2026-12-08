@@ -82,6 +82,8 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
       AuthManager.currentUserRole == 'dex' ||
       (AuthManager.currentUserID ?? '').toUpperCase().startsWith('DEX');
   bool get _isRepOrDex => _profile == 'rep_dex';
+  bool get _canExportPdf => AuthManager.canDownloadFlightReportPdf;
+  bool get _canLockOrArchive => AuthManager.canLockFlightReport;
 
   bool get _isLockedByCurrentUser =>
       _report.lockedBy != null &&
@@ -89,11 +91,11 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
       _report.lockedBy!.trim().toLowerCase() ==
           (AuthManager.currentUserID ?? '').trim().toLowerCase();
 
-  /// Point 15 : verrouillé par REP => bloquant uniquement pour les SUP (pas pour l'auteur, autres REP, DEX, Admin)
+  /// Point 15 : verrouillé par REP => bloquant uniquement si l'utilisateur n'a pas le droit de verrouillage/déblocage
   bool get _isFormReadOnly {
     if (_report.isArchived) return true;
     if (_report.isLocked) {
-      return !(_isRepOrDex || _isLockedByCurrentUser);
+      return !(_canLockOrArchive || _isLockedByCurrentUser);
     }
     return false;
   }
@@ -103,7 +105,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
       (_isDex &&
           (AuthManager.currentUserCity == 'ALL' ||
               AuthManager.currentUserCity == _selectedCity)) ||
-      _isRepOrDex ||
+      _canLockOrArchive ||
       _isLockedByCurrentUser;
 
   bool get _canRestore =>
@@ -111,7 +113,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
       (_isDex &&
           (AuthManager.currentUserCity == 'ALL' ||
               AuthManager.currentUserCity == _selectedCity)) ||
-      _isRepOrDex ||
+      _canLockOrArchive ||
       (_report.archivedBy != null &&
           _report.archivedBy == AuthManager.currentUserID);
 
@@ -170,6 +172,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
 
   Future<void> _refreshAll() async {
     await Future.wait([
+      AuthManager.refreshCurrentUser(),
       _loadConfig(),
       _loadDossiersList(),
     ]);
@@ -941,8 +944,8 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     final num = (row['flight_number'] ?? 'N/A').toString();
     final date = (row['flight_date'] ?? '').toString();
 
-    // Point 6 : un SUP ne peut pas supprimer un dossier verrouillé ou archivé
-    if (!_isRepOrDex && (locked || archived)) {
+    // Point 6 : un utilisateur sans droit de verrouillage ne peut pas supprimer un dossier verrouillé ou archivé
+    if (!_canLockOrArchive && (locked || archived)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -957,7 +960,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
       return;
     }
 
-    if (_isRepOrDex && (locked || archived)) {
+    if (_canLockOrArchive && (locked || archived)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -1383,7 +1386,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                             _openAdminConfigDialog,
                           ),
                         ],
-                        if (_isRepOrDex) ...[
+                        if (_canLockOrArchive) ...[
                           const SizedBox(width: 4),
                           if (!_report.isLocked)
                             _topPill(
@@ -1439,7 +1442,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                             return Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (_isRepOrDex) ...[
+                                if (_canExportPdf) ...[
                                   Tooltip(
                                     message: canSave
                                         ? 'Imprimer le rapport PDF'
