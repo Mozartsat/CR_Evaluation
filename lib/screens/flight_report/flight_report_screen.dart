@@ -279,8 +279,6 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
       if (fb && !fa) setA(b);
     }
 
-    pair(d.flightClosureSent, d.opsFlightClosureReceived,
-        (x) => d.flightClosureSent = x, (x) => d.opsFlightClosureReceived = x);
     pair(d.topBoardingCabinReady, d.opsTopBoardingCrew,
         (x) => d.topBoardingCabinReady = x, (x) => d.opsTopBoardingCrew = x);
     pair(d.ataOnBlock, d.opsArrOnBlock, (x) => d.ataOnBlock = x,
@@ -1066,20 +1064,34 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             'topBoardingCabinReady',
             'paxCobusFirst',
             'paxCobusLast',
+            'cobusRotationsDep',
+            'cobusRotationsDepReason',
+            'vipMinibusDepRequired',
+            'vipMinibusDepRotations',
+            'vipMinibusDepReason',
             'paxAcFirst',
             'paxAcLast',
             'pilHanded',
             'pilHandedObs',
             'passageDepRmk',
             'passageDepRemarks',
+            'passageDepIncidentRequired',
+            'passageDepIncidentDesc',
             'passageDepAgents',
             'arrAgentsSetup',
             'paxDeboardFirst',
             'cabinBagFirst',
             'cabinBagLast',
             'paxDeboardLast',
+            'cobusRotationsArr',
+            'cobusRotationsArrReason',
+            'vipMinibusArrRequired',
+            'vipMinibusArrRotations',
+            'vipMinibusArrReason',
             'passageArrRmk',
             'passageArrRemarks',
+            'passageArrIncidentRequired',
+            'passageArrIncidentDesc',
             'passageArrAgents',
           ],
         'supops' => [
@@ -1106,6 +1118,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             'opsDepSetupTime',
             'opsDepCrewArrAirport',
             'opsDepFirstContactCrew',
+            'opsDepFlightFolderToCrew',
             'opsDepFuelRequired',
             'opsDepFuelRequest',
             'opsDepSnpcSent',
@@ -1121,11 +1134,14 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             'opsDepTakeoff',
             'opsDepRmk',
             'opsDepRemarks',
+            'opsDepIncidentRequired',
+            'opsDepIncidentDesc',
             'opsDepAgents',
             'opsArrAgentOnGround',
             'opsArrSetupTime',
             'opsArrOnBlock',
             'opsArrFirstContactCrew',
+            'opsArrFlightFolderToCrew',
             'paxArr',
             'opsArrFuelRequired',
             'opsArrFuelRequest',
@@ -1134,6 +1150,8 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             'cabinDoorClosedArr',
             'opsArrRmk',
             'opsArrRemarks',
+            'opsArrIncidentRequired',
+            'opsArrIncidentDesc',
             'delays',
           ],
         'suppiste' => [
@@ -1147,6 +1165,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             'pisteDepBagCabinCount',
             'bagSearchRequired',
             'bagSearchTime',
+            'bagSearchTo',
             'gpuRequired',
             'gpuConnected',
             'gpuDepTo',
@@ -1160,6 +1179,8 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             'pisteDepFodAfter',
             'pisteDepRmk',
             'pisteDepRemarks',
+            'pisteDepIncidentRequired',
+            'pisteDepIncidentDesc',
             'pisteDepAgents',
             'pisteArrAgentsOnGround',
             'pisteArrEqptPos',
@@ -1182,6 +1203,8 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             'asuArrTo',
             'pisteArrRmk',
             'pisteArrRemarks',
+            'pisteArrIncidentRequired',
+            'pisteArrIncidentDesc',
             'pisteArrAgents',
           ],
         _ => [],
@@ -2601,7 +2624,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         ),
     ];
 
-    return _excelCard('02 · PASSAGERS, FRET & DOCUMENTS', _steelBlue, [
+    return _excelCard('02- PASSAGERS, FRET & DOCUMENTS (DEPART)', _steelBlue, [
       if (showPassageBand) ...[
         _subBand('PASSAGE', const Color(0xFFE0F2FE), _passageBlue),
         Padding(
@@ -3071,15 +3094,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
           'Transmission arrêt de vol',
           'p3_fc',
           _report.flightClosureSent,
-          (v) {
-            _report.flightClosureSent = v;
-            _syncPair(
-              'opsFlightClosureReceived',
-              'p5_rcv',
-              v,
-              (x) => _report.opsFlightClosureReceived = x,
-            );
-          },
+          (v) => _report.flightClosureSent = v,
           editable: _canEditPassage && _report.isDepartureActive,
           na: !_report.isDepartureActive,
           zebra: false,
@@ -3114,6 +3129,68 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         na: !_report.isDepartureActive,
         zebra: false,
       ),
+      _rowTxt(
+        'Nbre de rotations Cobus (embarquement)',
+        'p3_cob_rot',
+        _report.cobusRotationsDep,
+        (v) => setState(() {
+          _report.cobusRotationsDep = v;
+          if (!FlightReportData.isCobusRotationsExceeded(v)) {
+            _report.cobusRotationsDepReason = '';
+            _ctrl('p3_cob_obs', '', forceSync: true);
+          } else {
+            _report.cobusRotationsDepReason =
+                _cleanEditableValue(_report.cobusRotationsDepReason);
+          }
+        }),
+        hint: 'Max 2',
+        keyboardType: TextInputType.number,
+        editable: _canEditPassage && _report.isDepartureActive,
+        na: !_report.isDepartureActive,
+        redText: _report.isCobusRotationsDepExceeded,
+        badge: _report.isCobusRotationsDepExceeded ? 'Max 2 dépassé' : null,
+        badgeBg: const Color(0xFFFEE2E2),
+        badgeFg: const Color(0xFFB91C1C),
+        zebra: true,
+      ),
+      if (_report.isCobusRotationsDepExceeded && _report.isDepartureActive)
+        _rowWideTxt(
+          'Motif rotations > 2',
+          'p3_cob_obs',
+          _cleanEditableValue(_report.cobusRotationsDepReason),
+          (v) => _report.cobusRotationsDepReason = v,
+          hint: 'Préciser le motif (> 2 rotations Cobus)...',
+          editable: _canEditPassage,
+          redText: true,
+          width: 300,
+          zebra: false,
+        ),
+      _rowVipMinibus(
+        _report.vipMinibusDepRequired,
+        (v) => _report.vipMinibusDepRequired = v,
+        'p3_vipbus_rot',
+        _report.vipMinibusDepRotations,
+        (v) => _report.vipMinibusDepRotations = v,
+        'p3_vipbus_obs',
+        _report.vipMinibusDepReason,
+        (v) => _report.vipMinibusDepReason = v,
+        exceeded: _report.isVipMinibusDepExceeded,
+        editable: _canEditPassage && _report.isDepartureActive,
+        na: !_report.isDepartureActive,
+        zebra: false,
+      ),
+      if (_report.isVipMinibusDepExceeded && _report.isDepartureActive)
+        _rowWideTxt(
+          'Motif rotation > 2',
+          'p3_vipbus_obs',
+          _cleanEditableValue(_report.vipMinibusDepReason),
+          (v) => _report.vipMinibusDepReason = v,
+          hint: 'Préciser le motif (> 2 rotations minibus VIP)...',
+          editable: _canEditPassage,
+          redText: true,
+          width: 300,
+          zebra: true,
+        ),
       _rowPairTime(
         '1er / Dernier Pax Avion',
         'p3_a1',
@@ -3135,7 +3212,8 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         na: !_report.isDepartureActive,
         zebra: false,
       ),
-      if (_report.pilHanded == 'NO' && _report.isDepartureActive)
+      if (FlightReportData.normalizeOuiNon(_report.pilHanded) == 'NON' &&
+          _report.isDepartureActive)
         _rowWideTxt(
           'Obs. PIL non remise',
           'p3_plo',
@@ -3157,6 +3235,16 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         na: !_report.isDepartureActive,
         zebra: true,
       ),
+      _rowIncident(
+        _report.passageDepIncidentRequired,
+        (v) => _report.passageDepIncidentRequired = v,
+        'p3_inc',
+        _report.passageDepIncidentDesc,
+        (v) => _report.passageDepIncidentDesc = v,
+        editable: _canEditPassage && _report.isDepartureActive,
+        na: !_report.isDepartureActive,
+        zebra: false,
+      ),
       _rowWideTxt(
         'Agent(s)',
         'p3_agt',
@@ -3164,82 +3252,161 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         (v) => _report.passageDepAgents = v,
         editable: _canEditPassage && _report.isDepartureActive,
         na: !_report.isDepartureActive,
-        zebra: false,
+        zebra: true,
       ),
     ]);
   }
 
   // ---------- PART 4 : PASSAGE ARRIVÉE ----------
-  Widget _buildPart4() => _excelCard('04 · PASSAGE ARRIVÉE', _passageBlue, [
-        if (!_isHidden('arrAgentsSetup'))
-          _rowTime(
-            'Mise en place Agents',
-            'p4_ag',
-            _report.arrAgentsSetup,
-            (v) => _report.arrAgentsSetup = v,
-            editable: _canEditPassage && _report.isArrivalActive,
-            na: !_report.isArrivalActive,
-            zebra: false,
-          ),
+  Widget _buildPart4() {
+    final arrCobusExceeded =
+        _report.isCobusRotationsArrExceeded && _report.isArrivalActive;
+    final arrVipExceeded =
+        _report.isVipMinibusArrExceeded && _report.isArrivalActive;
+    return _excelCard('04 · PASSAGE ARRIVÉE', _passageBlue, [
+      if (!_isHidden('arrAgentsSetup'))
         _rowTime(
-          '1er Pax débarqué',
-          'p4_d1',
-          _report.paxDeboardFirst,
-          (v) => _report.paxDeboardFirst = v,
-          editable: _canEditPassage && _report.isArrivalActive,
-          na: !_report.isArrivalActive,
-          zebra: true,
-        ),
-        _rowPairTime(
-          'Livraison 1er / Dernier bagage cabine',
-          'p4_cb1',
-          _report.cabinBagFirst,
-          (v) => _report.cabinBagFirst = v,
-          'p4_cb2',
-          _report.cabinBagLast,
-          (v) => _report.cabinBagLast = v,
+          'Mise en place Agents',
+          'p4_ag',
+          _report.arrAgentsSetup,
+          (v) => _report.arrAgentsSetup = v,
           editable: _canEditPassage && _report.isArrivalActive,
           na: !_report.isArrivalActive,
           zebra: false,
         ),
-        _rowTime(
-          'Dernier Pax débarqué',
-          'p4_d2',
-          _report.paxDeboardLast,
-          (v) => _report.paxDeboardLast = v,
-          editable: _canEditPassage && _report.isArrivalActive,
-          na: !_report.isArrivalActive,
-          zebra: true,
-        ),
-        _buildDynamicRemarksRow(
-          'Autre remarque arrivée',
-          'p4_rmk',
-          _report.passageArrRemarks,
-          fieldKey: 'passageArrRemarks',
-          onSyncLegacy: () {
-            _report.passageArrRmk = _joinRmks(_report.passageArrRemarks);
-            _dirtyKeys.add('passageArrRmk');
-          },
-          editable: _canEditPassage && _report.isArrivalActive,
-          na: !_report.isArrivalActive,
-          zebra: false,
-        ),
+      _rowTime(
+        '1er Pax débarqué',
+        'p4_d1',
+        _report.paxDeboardFirst,
+        (v) => _report.paxDeboardFirst = v,
+        editable: _canEditPassage && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        zebra: true,
+      ),
+      _rowPairTime(
+        'Livraison 1er / Dernier bagage cabine',
+        'p4_cb1',
+        _report.cabinBagFirst,
+        (v) => _report.cabinBagFirst = v,
+        'p4_cb2',
+        _report.cabinBagLast,
+        (v) => _report.cabinBagLast = v,
+        editable: _canEditPassage && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        zebra: false,
+      ),
+      _rowTime(
+        'Dernier Pax débarqué',
+        'p4_d2',
+        _report.paxDeboardLast,
+        (v) => _report.paxDeboardLast = v,
+        editable: _canEditPassage && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        zebra: true,
+      ),
+      _rowTxt(
+        'Nbre de rotations Cobus (débarquement)',
+        'p4_cob_rot',
+        _report.cobusRotationsArr,
+        (v) => setState(() {
+          _report.cobusRotationsArr = v;
+          if (!FlightReportData.isCobusRotationsExceeded(v)) {
+            _report.cobusRotationsArrReason = '';
+            _ctrl('p4_cob_obs', '', forceSync: true);
+          } else {
+            _report.cobusRotationsArrReason =
+                _cleanEditableValue(_report.cobusRotationsArrReason);
+          }
+        }),
+        hint: 'Max 2',
+        keyboardType: TextInputType.number,
+        editable: _canEditPassage && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        redText: _report.isCobusRotationsArrExceeded,
+        badge: _report.isCobusRotationsArrExceeded ? 'Max 2 dépassé' : null,
+        badgeBg: const Color(0xFFFEE2E2),
+        badgeFg: const Color(0xFFB91C1C),
+        zebra: false,
+      ),
+      if (arrCobusExceeded)
         _rowWideTxt(
-          'Agent(s)',
-          'p4_agt',
-          _report.passageArrAgents,
-          (v) => _report.passageArrAgents = v,
-          editable: _canEditPassage && _report.isArrivalActive,
-          na: !_report.isArrivalActive,
+          'Motif rotations > 2',
+          'p4_cob_obs',
+          _cleanEditableValue(_report.cobusRotationsArrReason),
+          (v) => _report.cobusRotationsArrReason = v,
+          hint: 'Préciser le motif (> 2 rotations Cobus)...',
+          editable: _canEditPassage,
+          redText: true,
+          width: 300,
           zebra: true,
         ),
-      ]);
+      _rowVipMinibus(
+        _report.vipMinibusArrRequired,
+        (v) => _report.vipMinibusArrRequired = v,
+        'p4_vipbus_rot',
+        _report.vipMinibusArrRotations,
+        (v) => _report.vipMinibusArrRotations = v,
+        'p4_vipbus_obs',
+        _report.vipMinibusArrReason,
+        (v) => _report.vipMinibusArrReason = v,
+        exceeded: _report.isVipMinibusArrExceeded,
+        editable: _canEditPassage && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        zebra: !arrCobusExceeded,
+      ),
+      if (arrVipExceeded)
+        _rowWideTxt(
+          'Motif rotation > 2',
+          'p4_vipbus_obs',
+          _cleanEditableValue(_report.vipMinibusArrReason),
+          (v) => _report.vipMinibusArrReason = v,
+          hint: 'Préciser le motif (> 2 rotations minibus VIP)...',
+          editable: _canEditPassage,
+          redText: true,
+          width: 300,
+          zebra: arrCobusExceeded,
+        ),
+      _buildDynamicRemarksRow(
+        'Autre remarque arrivée',
+        'p4_rmk',
+        _report.passageArrRemarks,
+        fieldKey: 'passageArrRemarks',
+        onSyncLegacy: () {
+          _report.passageArrRmk = _joinRmks(_report.passageArrRemarks);
+          _dirtyKeys.add('passageArrRmk');
+        },
+        editable: _canEditPassage && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        zebra: false,
+      ),
+      _rowIncident(
+        _report.passageArrIncidentRequired,
+        (v) => _report.passageArrIncidentRequired = v,
+        'p4_inc',
+        _report.passageArrIncidentDesc,
+        (v) => _report.passageArrIncidentDesc = v,
+        editable: _canEditPassage && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        zebra: true,
+      ),
+      _rowWideTxt(
+        'Agent(s)',
+        'p4_agt',
+        _report.passageArrAgents,
+        (v) => _report.passageArrAgents = v,
+        editable: _canEditPassage && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        zebra: false,
+      ),
+    ]);
+  }
 
   // ---------- PART 5 : OPÉRATIONS DÉPART ----------
   Widget _buildPart5() {
     final taxi = _report.taxiMinutes();
     final isDepOnly = _report.opMode == FlightOpMode.departureOnly;
-    final fuelDepYes = _report.opsDepFuelRequired == 'YES';
+    final fuelDepYes =
+        FlightReportData.normalizeOuiNon(_report.opsDepFuelRequired) == 'OUI';
     final depSnpcWait = _report.depSnpcWaitMinutes();
     final blockDepLate = _report.isBlockDepartureLate;
     final blockDepDelayMin = _report.blockDepartureDelayMinutes();
@@ -3275,7 +3442,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
           zebra: false,
         ),
         _rowTime(
-          '1er contact crew (ou N/A)',
+          '1er contact avec crew',
           'p5_1st',
           _report.opsDepFirstContactCrew,
           (v) => _report.opsDepFirstContactCrew = v,
@@ -3283,12 +3450,21 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
           na: !_report.isDepartureActive,
           zebra: true,
         ),
+        _rowTime(
+          'Remise du dossier de vol au crew',
+          'p5_fld_crew',
+          _report.opsDepFlightFolderToCrew,
+          (v) => _report.opsDepFlightFolderToCrew = v,
+          editable: _canEditOps && _report.isDepartureActive,
+          na: !_report.isDepartureActive,
+          zebra: false,
+        ),
         _rowConditionalYesNoTime(
           'Demande fuel par crew',
           _report.opsDepFuelRequired,
           (v) {
             _report.opsDepFuelRequired = v;
-            if (v == 'NO') {
+            if (v == 'NON') {
               _report.opsDepSnpcSent = '';
               _report.opsDepSnpcArrivalTime = '';
               _ctrl('p5_snpc', '', forceSync: true);
@@ -3357,15 +3533,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         'Réception arrêt de vol',
         'p5_rcv',
         _report.opsFlightClosureReceived,
-        (v) {
-          _report.opsFlightClosureReceived = v;
-          _syncPair(
-            'flightClosureSent',
-            'p3_fc',
-            v,
-            (x) => _report.flightClosureSent = x,
-          );
-        },
+        (v) => _report.opsFlightClosureReceived = v,
         editable: _canEditOps && _report.isDepartureActive,
         na: !_report.isDepartureActive,
         zebra: true,
@@ -3505,6 +3673,16 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         na: !_report.isDepartureActive,
         zebra: false,
       ),
+      _rowIncident(
+        _report.opsDepIncidentRequired,
+        (v) => _report.opsDepIncidentRequired = v,
+        'p5_inc',
+        _report.opsDepIncidentDesc,
+        (v) => _report.opsDepIncidentDesc = v,
+        editable: _canEditOps && _report.isDepartureActive,
+        na: !_report.isDepartureActive,
+        zebra: true,
+      ),
       _rowWideTxt(
         'Agent(s)',
         'p5_agt',
@@ -3512,7 +3690,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         (v) => _report.opsDepAgents = v,
         editable: _canEditOps && _report.isDepartureActive,
         na: !_report.isDepartureActive,
-        zebra: true,
+        zebra: false,
       ),
     ]);
   }
@@ -3521,8 +3699,10 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
   Widget _buildPart6() {
     final snpcWait = _report.snpcWaitMinutes();
     final arrGround = _report.arrivalGroundTimeMinutes();
-    final fuelArrYes = _report.opsArrFuelRequired == 'YES';
+    final fuelArrYes =
+        FlightReportData.normalizeOuiNon(_report.opsArrFuelRequired) == 'OUI';
     final isArrOnly = _report.opMode == FlightOpMode.arrivalOnly;
+    final isTurnaround = _report.opMode == FlightOpMode.turnaround;
     return _excelCard('06 · OPÉRATIONS ARRIVÉE', _opsTeal, [
       _rowWideTxt(
         'Nom agent opérations',
@@ -3561,7 +3741,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         zebra: false,
       ),
       _rowTime(
-        '1er contact avec le crew',
+        '1er contact avec crew',
         'p6_1st',
         _report.opsArrFirstContactCrew,
         (v) => _report.opsArrFirstContactCrew = v,
@@ -3569,6 +3749,17 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         na: !_report.isArrivalActive,
         zebra: true,
       ),
+      if (isTurnaround)
+        _rowWideTxt(
+          'Remise du dossier de vol au crew',
+          'p6_fld_crew',
+          _report.opsArrFlightFolderToCrew,
+          (v) => _report.opsArrFlightFolderToCrew = v,
+          hint: 'Heure ou précision...',
+          editable: _canEditOps && _report.isArrivalActive,
+          na: !_report.isArrivalActive,
+          zebra: false,
+        ),
       _rowTxt(
         'Nbre pax arrivée',
         'p6_pa',
@@ -3583,7 +3774,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         _report.opsArrFuelRequired,
         (v) {
           _report.opsArrFuelRequired = v;
-          if (v == 'NO') {
+          if (v == 'NON') {
             _report.opsArrFuelRequest = '';
             _report.opsArrSnpcSent = '';
             _report.snpcArrivalTime = '';
@@ -3674,6 +3865,16 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         na: !_report.isArrivalActive,
         zebra: true,
       ),
+      _rowIncident(
+        _report.opsArrIncidentRequired,
+        (v) => _report.opsArrIncidentRequired = v,
+        'p6_inc',
+        _report.opsArrIncidentDesc,
+        (v) => _report.opsArrIncidentDesc = v,
+        editable: _canEditOps && _report.isArrivalActive,
+        na: !_report.isArrivalActive,
+        zebra: false,
+      ),
     ]);
   }
 
@@ -3748,16 +3949,18 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         firstRedText: _report.hasDepartureBagsMismatch,
         zebra: true,
       ),
-      _rowConditionalYesNoTime(
-        'Recherche bagage(s)',
+      _rowConditionalYesNoRange(
+        'Recherche bagage(s) (De → À)',
         _report.bagSearchRequired,
         (v) => _report.bagSearchRequired = v,
         'p7_srch',
         _report.bagSearchTime,
         (v) => _report.bagSearchTime = v,
+        'p7_srch_to',
+        _report.bagSearchTo,
+        (v) => _report.bagSearchTo = v,
         editable: _canEditPiste && _report.isDepartureActive,
         na: !_report.isDepartureActive,
-        hideTimeWhenNo: true,
         zebra: false,
       ),
       if (!_isHidden('gpuDepRow'))
@@ -3836,6 +4039,16 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         na: !_report.isDepartureActive,
         zebra: false,
       ),
+      _rowIncident(
+        _report.pisteDepIncidentRequired,
+        (v) => _report.pisteDepIncidentRequired = v,
+        'p7_inc',
+        _report.pisteDepIncidentDesc,
+        (v) => _report.pisteDepIncidentDesc = v,
+        editable: _canEditPiste && _report.isDepartureActive,
+        na: !_report.isDepartureActive,
+        zebra: true,
+      ),
       _rowWideTxt(
         'Agents',
         'p7_agt',
@@ -3843,7 +4056,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         (v) => _report.pisteDepAgents = v,
         editable: _canEditPiste && _report.isDepartureActive,
         na: !_report.isDepartureActive,
-        zebra: true,
+        zebra: false,
       ),
     ]);
   }
@@ -3998,6 +4211,16 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
           na: !_report.isArrivalActive,
           zebra: true,
         ),
+        _rowIncident(
+          _report.pisteArrIncidentRequired,
+          (v) => _report.pisteArrIncidentRequired = v,
+          'p8_inc',
+          _report.pisteArrIncidentDesc,
+          (v) => _report.pisteArrIncidentDesc = v,
+          editable: _canEditPiste && _report.isArrivalActive,
+          na: !_report.isArrivalActive,
+          zebra: false,
+        ),
         _rowWideTxt(
           'Agents',
           'p8_agt',
@@ -4005,7 +4228,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
           (v) => _report.pisteArrAgents = v,
           editable: _canEditPiste && _report.isArrivalActive,
           na: !_report.isArrivalActive,
-          zebra: false,
+          zebra: true,
         ),
       ]);
 
@@ -4382,8 +4605,9 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     required double width,
     bool editable = true,
   }) {
-    const items = ['YES', 'NO', 'N/A'];
-    final cur = items.contains(value) ? value : 'YES';
+    const items = ['OUI', 'NON', 'N/A'];
+    final normVal = FlightReportData.normalizeOuiNon(value, 'OUI');
+    final cur = items.contains(normVal) ? normVal : 'OUI';
     return _FocusHighlightScope(
       builder: (_, hasFocus) => SizedBox(
         width: width,
@@ -4444,7 +4668,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                   .toList(),
               onChanged: editable
                   ? (v) => setState(() {
-                        onChanged(v ?? 'YES');
+                        onChanged(v ?? 'OUI');
                         _bumpStatus();
                       })
                   : null,
@@ -4464,6 +4688,10 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     String? badge,
     Color? badgeBg,
     Color? badgeFg,
+    Color? rowBgColor,
+    Color? leftAccentColor,
+    Color? labelColor,
+    bool boldLabel = false,
   }) {
     return _FocusHighlightScope(
       builder: (_, hasFocus) => AnimatedContainer(
@@ -4472,10 +4700,12 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         decoration: BoxDecoration(
           color: hasFocus
               ? const Color(0xFFFEF9C3)
-              : (zebra ? const Color(0xFFF8FAFC) : Colors.white),
+              : (rowBgColor ?? (zebra ? const Color(0xFFF8FAFC) : Colors.white)),
           border: Border(
             left: BorderSide(
-              color: hasFocus ? const Color(0xFFD97706) : Colors.transparent,
+              color: hasFocus
+                  ? const Color(0xFFD97706)
+                  : (leftAccentColor ?? Colors.transparent),
               width: 3,
             ),
             bottom: const BorderSide(color: Color(0xFFE2E8F0), width: 0.6),
@@ -4487,8 +4717,12 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
               label,
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: hasFocus ? FontWeight.w800 : FontWeight.w400,
-                color: hasFocus ? const Color(0xFF92400E) : _textMain,
+                fontWeight: (hasFocus || boldLabel)
+                    ? FontWeight.w800
+                    : FontWeight.w400,
+                color: hasFocus
+                    ? const Color(0xFF92400E)
+                    : (labelColor ?? _textMain),
               ),
               overflow: TextOverflow.ellipsis,
             ),
@@ -4502,7 +4736,9 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                 borderRadius: BorderRadius.circular(3),
                 border: badgeBg == const Color(0xFFFEE2E2)
                     ? Border.all(color: const Color(0xFFEF4444), width: 0.7)
-                    : null,
+                    : (badgeFg != null
+                        ? Border.all(color: badgeFg.withOpacity(0.55), width: 0.7)
+                        : null),
               ),
               child: Text(
                 badge,
@@ -4635,8 +4871,14 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     String key,
     String value,
     ValueChanged<String> onChanged, {
+    String? hint,
+    TextInputType? keyboardType,
     bool editable = true,
     bool na = false,
+    bool redText = false,
+    String? badge,
+    Color? badgeBg,
+    Color? badgeFg,
     required bool zebra,
   }) {
     final c = _ctrl(key, na ? 'N/A' : value);
@@ -4650,14 +4892,20 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
           editable: editable && !na,
           na: na,
           isTime: false,
+          redText: redText,
+          hint: hint,
+          keyboardType: keyboardType,
           textAlign: TextAlign.center,
-          baseFillColor: Colors.white,
+          baseFillColor: redText ? const Color(0xFFFEE2E2) : Colors.white,
           onChanged: (v) {
             onChanged(v);
             _bumpStatus();
           },
         ),
       ),
+      badge: badge,
+      badgeBg: badgeBg,
+      badgeFg: badgeFg,
     );
   }
 
@@ -4669,6 +4917,8 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     String? hint,
     bool editable = true,
     bool na = false,
+    bool redText = false,
+    double width = 225,
     required bool zebra,
   }) {
     final c = _ctrl(key, na ? 'N/A' : value);
@@ -4682,16 +4932,17 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
           editable: editable && !na,
           na: na,
           isTime: false,
+          redText: redText,
           hint: hint,
           textAlign: TextAlign.left,
-          baseFillColor: Colors.white,
+          baseFillColor: redText ? const Color(0xFFFEE2E2) : Colors.white,
           onChanged: (v) {
             onChanged(v);
             _bumpStatus();
           },
         ),
       ),
-      width: 225,
+      width: width,
     );
   }
 
@@ -4768,13 +5019,29 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     String cur,
     bool editable,
     bool na,
-    ValueChanged<String?>? onChanged,
-  ) {
+    ValueChanged<String?>? onChanged, {
+    Color? yesFillColor,
+    Color? yesTextColor,
+    Color? yesBorderColor,
+  }) {
+    final norm = na ? 'N/A' : FlightReportData.normalizeOuiNon(cur, 'NON');
+    final fill = norm == 'NON'
+        ? const Color(0xFFFEE2E2)
+        : (norm == 'OUI'
+            ? (yesFillColor ?? const Color(0xFFDCFCE7))
+            : const Color(0xFFF1F5F9));
+    final txtColor = norm == 'NON'
+        ? const Color(0xFFB91C1C)
+        : (norm == 'OUI' ? (yesTextColor ?? _navy) : _navy);
+    final brdColor = (norm == 'OUI' && yesBorderColor != null)
+        ? yesBorderColor
+        : _border;
+
     return SizedBox(
       width: 74,
       height: 23,
       child: DropdownButtonFormField<String>(
-        value: cur,
+        value: norm,
         isDense: true,
         isExpanded: true,
         iconSize: 15,
@@ -4783,18 +5050,16 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w800,
-          color: cur == 'NO' ? const Color(0xFFB91C1C) : _navy,
+          color: txtColor,
         ),
         decoration: InputDecoration(
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           filled: true,
-          fillColor: cur == 'NO'
-              ? const Color(0xFFFEE2E2)
-              : (cur == 'YES' ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9)),
+          fillColor: fill,
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(3),
-            borderSide: const BorderSide(color: _border, width: 0.7),
+            borderSide: BorderSide(color: brdColor, width: 0.8),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(3),
@@ -4805,7 +5070,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             borderSide: const BorderSide(color: Color(0xFFE2E8F0), width: 0.7),
           ),
         ),
-        items: (na ? const ['N/A'] : const ['YES', 'NO'])
+        items: (na ? const ['N/A'] : const ['OUI', 'NON'])
             .map(
               (s) => DropdownMenuItem(
                 value: s,
@@ -4831,8 +5096,9 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     bool na = false,
     required bool zebra,
   }) {
-    const items = ['YES', 'NO', 'N/A'];
-    final cur = na ? 'N/A' : (items.contains(value) ? value : 'YES');
+    const items = ['OUI', 'NON', 'N/A'];
+    final normVal = FlightReportData.normalizeOuiNon(value, 'OUI');
+    final cur = na ? 'N/A' : (items.contains(normVal) ? normVal : 'OUI');
     return _rowShell(
       zebra,
       label,
@@ -4852,16 +5118,16 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
               style: TextStyle(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w700,
-                color: cur == 'NO' ? const Color(0xFFB91C1C) : _navy,
+                color: cur == 'NON' ? const Color(0xFFB91C1C) : _navy,
               ),
               decoration: InputDecoration(
                 isDense: true,
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 filled: true,
-                fillColor: cur == 'NO'
+                fillColor: cur == 'NON'
                     ? const Color(0xFFFEE2E2)
-                    : (cur == 'YES'
+                    : (cur == 'OUI'
                         ? const Color(0xFFDCFCE7)
                         : const Color(0xFFF1F5F9)),
                 enabledBorder: OutlineInputBorder(
@@ -4886,7 +5152,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                   .toList(),
               onChanged: (editable && !na)
                   ? (v) => setState(() {
-                        onChanged(v ?? 'YES');
+                        onChanged(v ?? 'OUI');
                         _bumpStatus();
                       })
                   : null,
@@ -4900,7 +5166,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
   String _cleanEditableValue(String v) =>
       v.trim().toUpperCase() == 'N/A' ? '' : v;
 
-  /// Points 6, 8 & 13 : YES/NO aligné à droite sans N/A résiduel lors du passage à YES
+  /// Points 6, 8 & 13 : OUI/NON aligné à droite sans N/A résiduel lors du passage à OUI
   Widget _rowConditionalYesNoTime(
     String label,
     String yesNoVal,
@@ -4913,8 +5179,10 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     bool hideTimeWhenNo = false,
     required bool zebra,
   }) {
-    final cur = na ? 'N/A' : (yesNoVal == 'NO' ? 'NO' : 'YES');
-    final showTime = !na && cur == 'YES';
+    final cur = na
+        ? 'N/A'
+        : (FlightReportData.normalizeOuiNon(yesNoVal) == 'NON' ? 'NON' : 'OUI');
+    final showTime = !na && cur == 'OUI';
     final cleanTime = showTime ? _cleanEditableValue(timeVal) : 'N/A';
     if (showTime &&
         _controllers['${_sessionEpoch}_$timeKey']?.text.trim().toUpperCase() ==
@@ -4933,10 +5201,10 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             FocusTraversalOrder(
               order: const NumericFocusOrder(0),
               child: _yesNoPill(cur, editable, na, (v) {
-                final next = v ?? 'NO';
+                final next = v ?? 'NON';
                 setState(() {
                   onYesNo(next);
-                  if (next == 'NO') {
+                  if (next == 'NON') {
                     onTime('');
                     _ctrl(timeKey, '', forceSync: true);
                   } else if (timeVal.trim().toUpperCase() == 'N/A') {
@@ -4970,7 +5238,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     );
   }
 
-  /// Points 6 & 13 : YES/NO + plage De -> À conditionnelle (champs vides au passage à YES)
+  /// Points 6 & 13 : OUI/NON + plage De -> À conditionnelle (champs vides au passage à OUI)
   Widget _rowConditionalYesNoRange(
     String label,
     String yesNoVal,
@@ -4985,8 +5253,10 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     required bool na,
     required bool zebra,
   }) {
-    final cur = na ? 'N/A' : (yesNoVal == 'NO' ? 'NO' : 'YES');
-    final showRange = !na && cur == 'YES';
+    final cur = na
+        ? 'N/A'
+        : (FlightReportData.normalizeOuiNon(yesNoVal) == 'NON' ? 'NON' : 'OUI');
+    final showRange = !na && cur == 'OUI';
     final clean1 = _cleanEditableValue(v1);
     final clean2 = _cleanEditableValue(v2);
     if (showRange) {
@@ -5011,10 +5281,10 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
             FocusTraversalOrder(
               order: const NumericFocusOrder(0),
               child: _yesNoPill(cur, editable, na, (v) {
-                final next = v ?? 'NO';
+                final next = v ?? 'NON';
                 setState(() {
                   onYesNo(next);
-                  if (next == 'NO') {
+                  if (next == 'NON') {
                     on1('');
                     on2('');
                     _ctrl(k1, '', forceSync: true);
@@ -5066,6 +5336,201 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         ),
       ),
       width: 210,
+    );
+  }
+
+  /// Utilisation minibus VIP (NON -> rien ; OUI -> Nbre de rotation max 2)
+  Widget _rowVipMinibus(
+    String yesNoVal,
+    ValueChanged<String> onYesNo,
+    String rotKey,
+    String rotVal,
+    ValueChanged<String> onRot,
+    String obsKey,
+    String obsVal,
+    ValueChanged<String> onObs, {
+    required bool exceeded,
+    required bool editable,
+    required bool na,
+    required bool zebra,
+  }) {
+    final cur = na
+        ? 'N/A'
+        : (FlightReportData.normalizeOuiNon(yesNoVal) == 'OUI' ? 'OUI' : 'NON');
+    final showRot = !na && cur == 'OUI';
+    final cleanRot = _cleanEditableValue(rotVal);
+    if (showRot &&
+        _controllers['${_sessionEpoch}_$rotKey']?.text.trim().toUpperCase() ==
+            'N/A') {
+      _ctrl(rotKey, '', forceSync: true);
+    }
+    final rotCtrl = _ctrl(rotKey, showRot ? cleanRot : '');
+
+    return _rowShell(
+      zebra,
+      'Utilisation minibus VIP',
+      FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(0),
+              child: _yesNoPill(cur, editable, na, (v) {
+                final next = v ?? 'NON';
+                setState(() {
+                  onYesNo(next);
+                  if (next == 'NON') {
+                    onRot('');
+                    onObs('');
+                    _ctrl(rotKey, '', forceSync: true);
+                    _ctrl(obsKey, '', forceSync: true);
+                  } else {
+                    if (rotVal.trim().toUpperCase() == 'N/A') onRot('');
+                    _ctrl(rotKey, _cleanEditableValue(rotVal), forceSync: true);
+                  }
+                  _bumpStatus();
+                });
+              }),
+            ),
+            if (showRot) ...[
+              const SizedBox(width: 6),
+              FocusTraversalOrder(
+                order: const NumericFocusOrder(1),
+                child: SizedBox(
+                  width: 96,
+                  height: 23,
+                  child: _SmartInputBox(
+                    controller: rotCtrl,
+                    editable: editable,
+                    na: false,
+                    isTime: false,
+                    redText: exceeded,
+                    hint: 'Nbre rot.',
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.center,
+                    baseFillColor:
+                        exceeded ? const Color(0xFFFEE2E2) : Colors.white,
+                    onChanged: (v) {
+                      setState(() {
+                        onRot(v);
+                        if (!FlightReportData.isCobusRotationsExceeded(v)) {
+                          onObs('');
+                          _ctrl(obsKey, '', forceSync: true);
+                        } else {
+                          onObs(_cleanEditableValue(obsVal));
+                        }
+                        _bumpStatus();
+                      });
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      badge: (showRot && exceeded) ? 'Max 2 dépassé' : null,
+      badgeBg: const Color(0xFFFEE2E2),
+      badgeFg: const Color(0xFFB91C1C),
+      width: showRot ? 176 : 74,
+    );
+  }
+
+  /// Rubrique Incidents (NON -> rien ; OUI -> grand champ avec teinte Magenta unique)
+  Widget _rowIncident(
+    String yesNoVal,
+    ValueChanged<String> onYesNo,
+    String descKey,
+    String descVal,
+    ValueChanged<String> onDesc, {
+    required bool editable,
+    required bool na,
+    required bool zebra,
+  }) {
+    final cur = na
+        ? 'N/A'
+        : (FlightReportData.normalizeOuiNon(yesNoVal) == 'OUI' ? 'OUI' : 'NON');
+    final isYes = !na && cur == 'OUI';
+    final cleanDesc = _cleanEditableValue(descVal);
+    if (isYes &&
+        _controllers['${_sessionEpoch}_$descKey']?.text.trim().toUpperCase() ==
+            'N/A') {
+      _ctrl(descKey, '', forceSync: true);
+    }
+    final descCtrl = _ctrl(descKey, isYes ? cleanDesc : '');
+
+    return _rowShell(
+      zebra,
+      'Incidents',
+      FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(0),
+              child: _yesNoPill(
+                cur,
+                editable,
+                na,
+                (v) {
+                  final next = v ?? 'NON';
+                  setState(() {
+                    onYesNo(next);
+                    if (next == 'NON') {
+                      onDesc('');
+                      _ctrl(descKey, '', forceSync: true);
+                    } else {
+                      if (descVal.trim().toUpperCase() == 'N/A') onDesc('');
+                      _ctrl(descKey, _cleanEditableValue(descVal),
+                          forceSync: true);
+                    }
+                    _bumpStatus();
+                  });
+                },
+                yesFillColor: const Color(0xFFFCE7F3),
+                yesTextColor: const Color(0xFF9D174D),
+                yesBorderColor: const Color(0xFFDB2777),
+              ),
+            ),
+            if (isYes) ...[
+              const SizedBox(width: 6),
+              Expanded(
+                child: FocusTraversalOrder(
+                  order: const NumericFocusOrder(1),
+                  child: SizedBox(
+                    height: 24,
+                    child: _SmartInputBox(
+                      controller: descCtrl,
+                      editable: editable,
+                      na: false,
+                      isTime: false,
+                      hint: "Grandes lignes de l'incident",
+                      textAlign: TextAlign.left,
+                      baseFillColor: const Color(0xFFFCE7F3),
+                      customBorderColor: const Color(0xFFDB2777),
+                      customTextColor: const Color(0xFF831843),
+                      onChanged: (v) {
+                        onDesc(v);
+                        _bumpStatus();
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      badge: isYes ? 'INCIDENT' : null,
+      badgeBg: const Color(0xFFFCE7F3),
+      badgeFg: const Color(0xFF9D174D),
+      rowBgColor: isYes ? const Color(0xFFFDF2F8) : null,
+      leftAccentColor: isYes ? const Color(0xFFBE185D) : null,
+      labelColor: isYes ? const Color(0xFF831843) : null,
+      boldLabel: isYes,
+      width: isYes ? 345 : 74,
     );
   }
 
@@ -5301,7 +5766,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: const Text(
-                        'YES',
+                        'OUI',
                         style: TextStyle(
                           color: Color(0xFF15803D),
                           fontSize: 9.5,
@@ -5942,8 +6407,11 @@ class _SmartInputBox extends StatefulWidget {
   final bool isTime;
   final bool redText;
   final String? hint;
+  final TextInputType? keyboardType;
   final TextAlign textAlign;
   final Color baseFillColor;
+  final Color? customBorderColor;
+  final Color? customTextColor;
   final ValueChanged<String> onChanged;
 
   const _SmartInputBox({
@@ -5956,6 +6424,9 @@ class _SmartInputBox extends StatefulWidget {
     required this.onChanged,
     this.redText = false,
     this.hint,
+    this.keyboardType,
+    this.customBorderColor,
+    this.customTextColor,
   });
 
   @override
@@ -6013,12 +6484,13 @@ class _SmartInputBoxState extends State<_SmartInputBox> {
         ? const Color(0xFFD97706)
         : ((invalid || widget.redText)
             ? const Color(0xFFDC2626)
-            : const Color(0xFFCBD5E1));
+            : (widget.customBorderColor ?? const Color(0xFFCBD5E1)));
 
     return TextField(
       controller: widget.controller,
       focusNode: _focusNode,
       enabled: widget.editable && !widget.na,
+      keyboardType: widget.keyboardType,
       textAlign: widget.textAlign,
       style: TextStyle(
         fontSize: 11,
@@ -6026,7 +6498,9 @@ class _SmartInputBoxState extends State<_SmartInputBox> {
         fontWeight: widget.isTime ? FontWeight.w800 : FontWeight.w600,
         color: (invalid || widget.redText)
             ? const Color(0xFFDC2626)
-            : (widget.na ? Colors.black38 : const Color(0xFF0F2942)),
+            : (widget.na
+                ? Colors.black38
+                : (widget.customTextColor ?? const Color(0xFF0F2942))),
       ),
       decoration: InputDecoration(
         isDense: true,

@@ -8,7 +8,13 @@ class _PdfItem {
   final String label;
   final String value;
   final bool highlight;
-  const _PdfItem(this.label, this.value, {this.highlight = false});
+  final bool incidentHighlight;
+  const _PdfItem(
+    this.label,
+    this.value, {
+    this.highlight = false,
+    this.incidentHighlight = false,
+  });
 }
 
 class _PdfSectionSpec {
@@ -113,13 +119,13 @@ class FlightReportPdfService {
 
     String? rng(String req, String from, String to, bool active) {
       if (!active) return null;
-      final cleanReq = req.trim().toUpperCase();
+      final cleanReq = FlightReportData.normalizeOuiNon(req).trim().toUpperCase();
       if (cleanReq == 'N/A' || cleanReq.isEmpty) return null;
-      if (cleanReq != 'YES') return 'NO';
+      if (cleanReq != 'OUI') return 'NON';
       final f = valIfActive(from, true);
       final t = valIfActive(to, true);
-      if (f == null && t == null) return 'YES';
-      return 'YES (${f ?? "-"} -> ${t ?? "-"})';
+      if (f == null && t == null) return 'OUI';
+      return 'OUI (${f ?? "-"} -> ${t ?? "-"})';
     }
 
     void addOpt(
@@ -152,6 +158,45 @@ class FlightReportPdfService {
           .toList();
       if (cleaned.isNotEmpty) return cleaned.join(' ; ');
       return valIfActive(legacy, true);
+    }
+
+    void addIncident(
+      List<_PdfItem> list,
+      String req,
+      String desc,
+      bool active,
+    ) {
+      if (!active) return;
+      final r = FlightReportData.normalizeOuiNon(req).trim().toUpperCase();
+      if (r == 'N/A' || r.isEmpty) return;
+      if (r == 'OUI') {
+        final dText = valIfActive(desc, true);
+        list.add(
+          _PdfItem(
+            'INCIDENT',
+            dText != null ? 'OUI — $dText' : 'OUI',
+            incidentHighlight: true,
+          ),
+        );
+      } else {
+        list.add(const _PdfItem('Incidents', 'NON'));
+      }
+    }
+
+    String? fmtVipMinibus(
+      String req,
+      String rot,
+      String reason,
+      bool active,
+    ) {
+      if (!active) return null;
+      final r = FlightReportData.normalizeOuiNon(req).trim().toUpperCase();
+      if (r == 'N/A' || r.isEmpty) return null;
+      if (r != 'OUI') return 'NON';
+      final rt = valIfActive(rot, true);
+      final rs = valIfActive(reason, true);
+      if (rt == null) return 'OUI';
+      return 'OUI ($rt rot.${rs != null ? " - $rs" : ""})';
     }
 
     final taxi = d.taxiMinutes();
@@ -281,7 +326,7 @@ class FlightReportPdfService {
     final part2Spec = p2Items.isEmpty
         ? null
         : _PdfSectionSpec(
-            title: '02. PASSAGERS, FRET & DOCUMENTS',
+            title: '02- PASSAGERS, FRET & DOCUMENTS (DEPART)',
             color: steelBlue,
             items: p2Items,
             twoSubCols: p2Items.length >= 4,
@@ -296,6 +341,35 @@ class FlightReportPdfService {
       addOpt(items, 'Livraison 1er / Dernier bag cabine',
           pairVal(d.cabinBagFirst, d.cabinBagLast, true));
       addOpt(items, 'Dernier Pax debarque', arr(d.paxDeboardLast));
+      final cobArrVal = arr(d.cobusRotationsArr);
+      if (cobArrVal != null) {
+        final cobArrReason = !_isNaOrEmpty(d.cobusRotationsArrReason)
+            ? ' (${d.cobusRotationsArrReason.trim()})'
+            : '';
+        addOpt(
+          items,
+          'Rotations Cobus (deb.)',
+          '$cobArrVal$cobArrReason',
+          highlight: d.isCobusRotationsArrExceeded,
+        );
+      }
+      addOpt(
+        items,
+        'Utilisation minibus VIP',
+        fmtVipMinibus(
+          d.vipMinibusArrRequired,
+          d.vipMinibusArrRotations,
+          d.vipMinibusArrReason,
+          true,
+        ),
+        highlight: d.isVipMinibusArrExceeded,
+      );
+      addIncident(
+        items,
+        d.passageArrIncidentRequired,
+        d.passageArrIncidentDesc,
+        true,
+      );
       addOpt(items, 'Agent(s)', arr(d.passageArrAgents));
       final rmkFooter = joinRemarks(d.passageArrRemarks, d.passageArrRmk, true);
       if (items.isNotEmpty || !_isNaOrEmpty(rmkFooter)) {
@@ -343,19 +417,49 @@ class FlightReportPdfService {
           dep(d.topBoardingCabinReady));
       addOpt(items, '1er / Dernier Pax Cobus',
           pairVal(d.paxCobusFirst, d.paxCobusLast, true));
+      final cobDepVal = dep(d.cobusRotationsDep);
+      if (cobDepVal != null) {
+        final cobDepReason = !_isNaOrEmpty(d.cobusRotationsDepReason)
+            ? ' (${d.cobusRotationsDepReason.trim()})'
+            : '';
+        addOpt(
+          items,
+          'Rotations Cobus (emb.)',
+          '$cobDepVal$cobDepReason',
+          highlight: d.isCobusRotationsDepExceeded,
+        );
+      }
+      addOpt(
+        items,
+        'Utilisation minibus VIP',
+        fmtVipMinibus(
+          d.vipMinibusDepRequired,
+          d.vipMinibusDepRotations,
+          d.vipMinibusDepReason,
+          true,
+        ),
+        highlight: d.isVipMinibusDepExceeded,
+      );
       addOpt(items, '1er / Dernier Pax Avion',
           pairVal(d.paxAcFirst, d.paxAcLast, true));
-      final pilVal = dep(d.pilHanded);
-      if (pilVal != null) {
+      final pilRaw = dep(d.pilHanded);
+      if (pilRaw != null) {
+        final pilVal = FlightReportData.normalizeOuiNon(pilRaw, pilRaw);
         addOpt(
           items,
           'Remise PIL equipage',
-          pilVal == 'NO' && !_isNaOrEmpty(d.pilHandedObs)
-              ? 'NO (${d.pilHandedObs.trim()})'
+          pilVal == 'NON' && !_isNaOrEmpty(d.pilHandedObs)
+              ? 'NON (${d.pilHandedObs.trim()})'
               : pilVal,
-          highlight: pilVal == 'NO',
+          highlight: pilVal == 'NON',
         );
       }
+      addIncident(
+        items,
+        d.passageDepIncidentRequired,
+        d.passageDepIncidentDesc,
+        true,
+      );
       addOpt(items, 'Agent(s)', dep(d.passageDepAgents));
       final rmkDep = joinRemarks(d.passageDepRemarks, d.passageDepRmk, true);
       if (items.isNotEmpty || !_isNaOrEmpty(rmkDep)) {
@@ -377,12 +481,17 @@ class FlightReportPdfService {
       addOpt(items, 'Nom agent operations', arr(d.opsArrAgentOnGround));
       addOpt(items, 'Mise en place terrain', arr(d.opsArrSetupTime));
       addOpt(items, 'BLOCK Arrivee', arr(d.opsArrOnBlock));
-      addOpt(items, '1er contact crew', arr(d.opsArrFirstContactCrew));
+      addOpt(items, '1er contact avec crew', arr(d.opsArrFirstContactCrew));
+      if (d.opMode == FlightOpMode.turnaround) {
+        addOpt(items, 'Remise dossier vol crew',
+            arr(d.opsArrFlightFolderToCrew));
+      }
       addOpt(items, 'Nbre pax arrivee', arr(d.paxArr));
-      final arrFuelFlag = arr(d.opsArrFuelRequired);
-      if (arrFuelFlag != null) {
-        if (arrFuelFlag == 'YES') {
-          addOpt(items, 'Demande fuel', 'YES (${arr(d.opsArrFuelRequest) ?? "-"})');
+      final arrFuelRaw = arr(d.opsArrFuelRequired);
+      if (arrFuelRaw != null) {
+        final arrFuelFlag = FlightReportData.normalizeOuiNon(arrFuelRaw, arrFuelRaw);
+        if (arrFuelFlag == 'OUI') {
+          addOpt(items, 'Demande fuel', 'OUI (${arr(d.opsArrFuelRequest) ?? "-"})');
           addOpt(items, 'Transmission message SNPC', arr(d.opsArrSnpcSent));
           final snpcVal = arr(d.snpcArrivalTime);
           if (snpcVal != null) {
@@ -393,7 +502,7 @@ class FlightReportPdfService {
             );
           }
         } else {
-          addOpt(items, 'Demande fuel', 'NO');
+          addOpt(items, 'Demande fuel', 'NON');
         }
       }
       if (d.opMode == FlightOpMode.arrivalOnly) {
@@ -406,6 +515,12 @@ class FlightReportPdfService {
           );
         }
       }
+      addIncident(
+        items,
+        d.opsArrIncidentRequired,
+        d.opsArrIncidentDesc,
+        true,
+      );
       final rmkOpsArr = joinRemarks(d.opsArrRemarks, d.opsArrRmk, true);
       if (items.isNotEmpty || !_isNaOrEmpty(rmkOpsArr)) {
         part6Spec = _PdfSectionSpec(
@@ -427,12 +542,15 @@ class FlightReportPdfService {
         addOpt(items, 'Nom agent operations', dep(d.opsDepAgentOnGround));
         addOpt(items, 'Mise en place terrain', dep(d.opsDepSetupTime));
         addOpt(items, 'Arrivee crew', dep(d.opsDepCrewArrAirport));
-        addOpt(items, '1er contact crew', dep(d.opsDepFirstContactCrew));
-        final fuelReqFlag = dep(d.opsDepFuelRequired);
-        if (fuelReqFlag != null) {
-          if (fuelReqFlag == 'YES') {
+        addOpt(items, '1er contact avec crew', dep(d.opsDepFirstContactCrew));
+        addOpt(items, 'Remise dossier vol crew',
+            dep(d.opsDepFlightFolderToCrew));
+        final fuelReqRaw = dep(d.opsDepFuelRequired);
+        if (fuelReqRaw != null) {
+          final fuelReqFlag = FlightReportData.normalizeOuiNon(fuelReqRaw, fuelReqRaw);
+          if (fuelReqFlag == 'OUI') {
             addOpt(items, 'Demande fuel crew',
-                'YES (${dep(d.opsDepFuelRequest) ?? "-"})');
+                'OUI (${dep(d.opsDepFuelRequest) ?? "-"})');
             addOpt(items, 'Transmission message SNPC', dep(d.opsDepSnpcSent));
             final depSnpcVal = dep(d.opsDepSnpcArrivalTime);
             if (depSnpcVal != null) {
@@ -443,7 +561,7 @@ class FlightReportPdfService {
               );
             }
           } else {
-            addOpt(items, 'Demande fuel crew', 'NO');
+            addOpt(items, 'Demande fuel crew', 'NON');
           }
         }
       }
@@ -473,6 +591,12 @@ class FlightReportPdfService {
           '$tkVal${taxi != null ? " ($taxi min Taxi)" : ""}',
         );
       }
+      addIncident(
+        items,
+        d.opsDepIncidentRequired,
+        d.opsDepIncidentDesc,
+        true,
+      );
       addOpt(items, 'Agent(s)', dep(d.opsDepAgents));
       final rmkOpsDep = joinRemarks(d.opsDepRemarks, d.opsDepRmk, true);
       if (items.isNotEmpty || !_isNaOrEmpty(rmkOpsDep)) {
@@ -513,6 +637,12 @@ class FlightReportPdfService {
           rng(d.gpuArrRequired, d.gpuArrTime, d.gpuArrTo, true));
       addOpt(items, 'Utilisation ASU',
           rng(d.asuArrRequired, d.asuArrTime, d.asuArrTo, true));
+      addIncident(
+        items,
+        d.pisteArrIncidentRequired,
+        d.pisteArrIncidentDesc,
+        true,
+      );
       addOpt(items, 'Agents', arr(d.pisteArrAgents));
       final rmkPisteArr = joinRemarks(d.pisteArrRemarks, d.pisteArrRmk, true);
       if (items.isNotEmpty || !_isNaOrEmpty(rmkPisteArr)) {
@@ -549,18 +679,14 @@ class FlightReportPdfService {
           highlight: bagMismatch,
         );
       }
-      final srchReq = dep(d.bagSearchRequired);
-      if (srchReq != null) {
-        final srchTime = dep(d.bagSearchTime);
-        addOpt(
-          items,
-          'Recherche bagage(s)',
-          srchReq == 'YES'
-              ? 'YES${srchTime != null ? " ($srchTime)" : ""}'
-              : 'NO',
-          highlight: srchReq == 'YES',
-        );
-      }
+      addOpt(
+        items,
+        'Recherche bagage(s)',
+        rng(d.bagSearchRequired, d.bagSearchTime, d.bagSearchTo, true),
+        highlight:
+            FlightReportData.normalizeOuiNon(dep(d.bagSearchRequired) ?? '') ==
+                'OUI',
+      );
       addOpt(items, 'Utilisation GPU',
           rng(d.gpuRequired, d.gpuConnected, d.gpuDepTo, true));
       addOpt(
@@ -572,6 +698,12 @@ class FlightReportPdfService {
           rng(d.asuDepRequired, d.asuDepTime, d.asuDepTo, true));
       addOpt(items, 'Fermeture porte soute', dep(d.pisteDepHoldDoorClosed));
       addOpt(items, 'Fouille FOD apres depart', dep(d.pisteDepFodAfter));
+      addIncident(
+        items,
+        d.pisteDepIncidentRequired,
+        d.pisteDepIncidentDesc,
+        true,
+      );
       addOpt(items, 'Agents', dep(d.pisteDepAgents));
       final rmkPisteDep = joinRemarks(d.pisteDepRemarks, d.pisteDepRmk, true);
       if (items.isNotEmpty || !_isNaOrEmpty(rmkPisteDep)) {
@@ -657,24 +789,37 @@ class FlightReportPdfService {
     final density = _pickDensity(totalUnits);
 
     pw.Widget buildVerticalLine(_PdfItem it) => pw.Container(
-          padding: pw.EdgeInsets.symmetric(vertical: density.rowVPad),
-          decoration: pw.BoxDecoration(
-            border: pw.Border(
-              bottom: pw.BorderSide(
-                color: PdfColor.fromHex('#E2E8F0'),
-                width: 0.35,
-              ),
-            ),
+          padding: pw.EdgeInsets.symmetric(
+            vertical: it.incidentHighlight ? density.rowVPad + 0.8 : density.rowVPad,
+            horizontal: it.incidentHighlight ? 4 : 0,
           ),
+          decoration: it.incidentHighlight
+              ? pw.BoxDecoration(
+                  color: PdfColor.fromHex('#FCE7F3'),
+                  border: pw.Border.all(
+                    color: PdfColor.fromHex('#DB2777'),
+                    width: 0.65,
+                  ),
+                )
+              : pw.BoxDecoration(
+                  border: pw.Border(
+                    bottom: pw.BorderSide(
+                      color: PdfColor.fromHex('#E2E8F0'),
+                      width: 0.35,
+                    ),
+                  ),
+                ),
           child: pw.Row(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               pw.Text(
-                '• ',
+                it.incidentHighlight ? '! ' : '• ',
                 style: pw.TextStyle(
                   fontSize: density.labelSize,
                   fontWeight: pw.FontWeight.bold,
-                  color: PdfColor.fromHex('#64748B'),
+                  color: it.incidentHighlight
+                      ? PdfColor.fromHex('#BE185D')
+                      : PdfColor.fromHex('#64748B'),
                 ),
               ),
               pw.Expanded(
@@ -685,7 +830,12 @@ class FlightReportPdfService {
                         text: '${it.label} : ',
                         style: pw.TextStyle(
                           fontSize: density.labelSize,
-                          color: PdfColor.fromHex('#334155'),
+                          fontWeight: it.incidentHighlight
+                              ? pw.FontWeight.bold
+                              : pw.FontWeight.normal,
+                          color: it.incidentHighlight
+                              ? PdfColor.fromHex('#9D174D')
+                              : PdfColor.fromHex('#334155'),
                         ),
                       ),
                       pw.TextSpan(
@@ -693,9 +843,11 @@ class FlightReportPdfService {
                         style: pw.TextStyle(
                           fontSize: density.valueSize,
                           fontWeight: pw.FontWeight.bold,
-                          color: it.highlight
-                              ? PdfColor.fromHex('#B45309')
-                              : PdfColor.fromHex('#0F172A'),
+                          color: it.incidentHighlight
+                              ? PdfColor.fromHex('#831843')
+                              : (it.highlight
+                                  ? PdfColor.fromHex('#B45309')
+                                  : PdfColor.fromHex('#0F172A')),
                         ),
                       ),
                     ],

@@ -100,10 +100,15 @@ class FlightReportData {
   String chkClose;
   String chkCloseObs;
   String jetbridgeSetup; // Conservé pour compat JSON (retiré de l'affichage)
-  String flightClosureSent; // Sync <-> opsFlightClosureReceived
+  String flightClosureSent; // Indépendant de opsFlightClosureReceived
   String topBoardingCabinReady; // Sync <-> opsTopBoardingCrew
   String paxCobusFirst;
   String paxCobusLast;
+  String cobusRotationsDep;
+  String cobusRotationsDepReason;
+  String vipMinibusDepRequired; // OUI / NON (défaut NON)
+  String vipMinibusDepRotations;
+  String vipMinibusDepReason;
   String paxAcFirst;
   String paxAcLast;
   String pilHanded;
@@ -113,6 +118,8 @@ class FlightReportData {
   String boardingDoorClosed; // Sync <-> opsCabinDoorClosedDep
   String passageDepRmk; // Legacy / concaténation
   List<String> passageDepRemarks; // RMK Passage Départ dynamique
+  String passageDepIncidentRequired; // OUI / NON (défaut NON)
+  String passageDepIncidentDesc;
   String passageDepAgents;
 
   // PART 4 - PASSAGE ARRIVÉE
@@ -121,8 +128,15 @@ class FlightReportData {
   String cabinBagFirst;
   String cabinBagLast;
   String paxDeboardLast;
+  String cobusRotationsArr;
+  String cobusRotationsArrReason;
+  String vipMinibusArrRequired; // OUI / NON (défaut NON)
+  String vipMinibusArrRotations;
+  String vipMinibusArrReason;
   String passageArrRmk; // Legacy / concaténation
   List<String> passageArrRemarks; // Autres remarques arrivée (dynamique)
+  String passageArrIncidentRequired; // OUI / NON (défaut NON)
+  String passageArrIncidentDesc;
   String passageArrAgents;
 
   // PART 5 - OPS DÉPART (Trafic Départ)
@@ -130,11 +144,12 @@ class FlightReportData {
   String opsDepSetupTime; // Mise en place terrain (departureOnly)
   String opsDepCrewArrAirport; // Arrivée crew (departureOnly)
   String opsDepFirstContactCrew; // (departureOnly)
-  String opsDepFuelRequired; // YES / NO (défaut NO, departureOnly)
+  String opsDepFlightFolderToCrew; // Remise dossier vol au crew (departureOnly, time)
+  String opsDepFuelRequired; // OUI / NON (défaut NON, departureOnly)
   String opsDepFuelRequest;
   String opsDepSnpcSent;
   String opsDepSnpcArrivalTime; // Heure arrivée SNPC (departureOnly)
-  String opsFlightClosureReceived; // Sync <-> flightClosureSent
+  String opsFlightClosureReceived; // Indépendant de flightClosureSent
   String opsFlightClosureToCrew;
   String opsWeatherToCrew;
   String opsTopBoardingCrew; // Sync <-> topBoardingCabinReady
@@ -145,6 +160,8 @@ class FlightReportData {
   String opsDepTakeoff; // Sync <-> takeoff
   String opsDepRmk; // Legacy / concaténation
   List<String> opsDepRemarks; // RMK Opérations Départ dynamique
+  String opsDepIncidentRequired; // OUI / NON (défaut NON)
+  String opsDepIncidentDesc;
   String opsDepAgents;
 
   // PART 6 - OPS ARRIVÉE (Trafic Arrivée)
@@ -152,14 +169,17 @@ class FlightReportData {
   String opsArrSetupTime; // Mise en place terrain
   String opsArrOnBlock; // Sync <-> ataOnBlock
   String opsArrFirstContactCrew;
+  String opsArrFlightFolderToCrew; // Remise dossier vol au crew (turnaround, text)
   String paxArr; // Source unique Nbre Pax Arrivée
-  String opsArrFuelRequired; // YES / NO (défaut NO)
+  String opsArrFuelRequired; // OUI / NON (défaut NON)
   String opsArrFuelRequest;
   String opsArrSnpcSent;
   String snpcArrivalTime;
   String cabinDoorClosedArr; // Visible uniquement en arrivalOnly
   String opsArrRmk; // Legacy / concaténation
   List<String> opsArrRemarks; // RMK Opérations Arrivée dynamique
+  String opsArrIncidentRequired; // OUI / NON (défaut NON)
+  String opsArrIncidentDesc;
 
   // PART 7 - PISTE DÉPART
   String pisteDepEqptPos;
@@ -169,21 +189,24 @@ class FlightReportData {
   String baggageLoadingEnd;
   String pisteDepBagHoldCount;
   String pisteDepBagCabinCount;
-  String bagSearchRequired; // YES / NO
-  String bagSearchTime;
-  String gpuRequired; // YES / NO
+  String bagSearchRequired; // OUI / NON
+  String bagSearchTime; // De
+  String bagSearchTo; // À
+  String gpuRequired; // OUI / NON
   String gpuConnected; // De
   String gpuDepTo; // À
-  String lavatoryDepRequired; // YES / NO
+  String lavatoryDepRequired; // OUI / NON
   String lavatoryDepTime; // De
   String lavatoryDepTo; // À
-  String asuDepRequired; // YES / NO
+  String asuDepRequired; // OUI / NON
   String asuDepTime; // De
   String asuDepTo; // À
   String pisteDepHoldDoorClosed;
   String pisteDepFodAfter;
   String pisteDepRmk; // Legacy / concaténation
   List<String> pisteDepRemarks; // RMK Piste Départ dynamique
+  String pisteDepIncidentRequired; // OUI / NON (défaut NON)
+  String pisteDepIncidentDesc;
   String pisteDepAgents;
 
   // PART 8 - PISTE ARRIVÉE
@@ -194,20 +217,22 @@ class FlightReportData {
   String offloadBagsStart;
   String offloadBagsEnd;
   String bagsArrCount;
-  String lavatoryArrRequired; // YES / NO
+  String lavatoryArrRequired; // OUI / NON
   String lavatoryArrFrom; // De
   String lavatoryArrTo; // À
   String firstBagBelt;
   String lastBagBelt;
   String pisteArrHoldDoorClosed; // En dessous de livraison dernier bagage
-  String gpuArrRequired; // YES / NO
+  String gpuArrRequired; // OUI / NON
   String gpuArrTime; // De
   String gpuArrTo; // À
-  String asuArrRequired; // YES / NO
+  String asuArrRequired; // OUI / NON
   String asuArrTime; // De
   String asuArrTo; // À
   String pisteArrRmk; // Legacy / concaténation
   List<String> pisteArrRemarks; // RMK Piste Arrivée dynamique
+  String pisteArrIncidentRequired; // OUI / NON (défaut NON)
+  String pisteArrIncidentDesc;
   String pisteArrAgents;
 
   // PART 9 - RETARDS (DL) UNIQUEMENT
@@ -251,8 +276,8 @@ class FlightReportData {
     this.zfw = '',
     this.tow = '',
     this.notocRequired = 'NIL',
-    this.apisCrew = 'YES',
-    this.gendecSigned = 'YES',
+    this.apisCrew = 'OUI',
+    this.gendecSigned = 'OUI',
     List<AuditLine>? intlAudits,
     this.chkAgentsSetup = '',
     this.chkOpen = '',
@@ -264,29 +289,44 @@ class FlightReportData {
     this.topBoardingCabinReady = '',
     this.paxCobusFirst = '',
     this.paxCobusLast = '',
+    this.cobusRotationsDep = '',
+    this.cobusRotationsDepReason = '',
+    this.vipMinibusDepRequired = 'NON',
+    this.vipMinibusDepRotations = '',
+    this.vipMinibusDepReason = '',
     this.paxAcFirst = '',
     this.paxAcLast = '',
-    this.pilHanded = 'YES',
+    this.pilHanded = 'OUI',
     this.pilHandedObs = '',
     this.depBagsHoldPcs = '',
     this.depBagsHoldKg = '',
     this.boardingDoorClosed = '',
     this.passageDepRmk = '',
     List<String>? passageDepRemarks,
+    this.passageDepIncidentRequired = 'NON',
+    this.passageDepIncidentDesc = '',
     this.passageDepAgents = '',
     this.arrAgentsSetup = '',
     this.paxDeboardFirst = '',
     this.cabinBagFirst = '',
     this.cabinBagLast = '',
     this.paxDeboardLast = '',
+    this.cobusRotationsArr = '',
+    this.cobusRotationsArrReason = '',
+    this.vipMinibusArrRequired = 'NON',
+    this.vipMinibusArrRotations = '',
+    this.vipMinibusArrReason = '',
     this.passageArrRmk = '',
     List<String>? passageArrRemarks,
+    this.passageArrIncidentRequired = 'NON',
+    this.passageArrIncidentDesc = '',
     this.passageArrAgents = '',
     this.opsDepAgentOnGround = '',
     this.opsDepSetupTime = '',
     this.opsDepCrewArrAirport = '',
     this.opsDepFirstContactCrew = '',
-    this.opsDepFuelRequired = 'NO',
+    this.opsDepFlightFolderToCrew = '',
+    this.opsDepFuelRequired = 'NON',
     this.opsDepFuelRequest = '',
     this.opsDepSnpcSent = '',
     this.opsDepSnpcArrivalTime = '',
@@ -301,19 +341,24 @@ class FlightReportData {
     this.opsDepTakeoff = '',
     this.opsDepRmk = '',
     List<String>? opsDepRemarks,
+    this.opsDepIncidentRequired = 'NON',
+    this.opsDepIncidentDesc = '',
     this.opsDepAgents = '',
     this.opsArrAgentOnGround = '',
     this.opsArrSetupTime = '',
     this.opsArrOnBlock = '',
     this.opsArrFirstContactCrew = '',
+    this.opsArrFlightFolderToCrew = '',
     this.paxArr = '',
-    this.opsArrFuelRequired = 'NO',
+    this.opsArrFuelRequired = 'NON',
     this.opsArrFuelRequest = '',
     this.opsArrSnpcSent = '',
     this.snpcArrivalTime = '',
     this.cabinDoorClosedArr = '',
     this.opsArrRmk = '',
     List<String>? opsArrRemarks,
+    this.opsArrIncidentRequired = 'NON',
+    this.opsArrIncidentDesc = '',
     this.pisteDepEqptPos = '',
     this.pisteDepAgentsOnGround = '',
     this.pisteDepHoldDoorOpen = '',
@@ -321,21 +366,24 @@ class FlightReportData {
     this.baggageLoadingEnd = '',
     this.pisteDepBagHoldCount = '',
     this.pisteDepBagCabinCount = '',
-    this.bagSearchRequired = 'NO',
+    this.bagSearchRequired = 'NON',
     this.bagSearchTime = '',
-    this.gpuRequired = 'NO',
+    this.bagSearchTo = '',
+    this.gpuRequired = 'NON',
     this.gpuConnected = '',
     this.gpuDepTo = '',
-    this.lavatoryDepRequired = 'NO',
+    this.lavatoryDepRequired = 'NON',
     this.lavatoryDepTime = '',
     this.lavatoryDepTo = '',
-    this.asuDepRequired = 'NO',
+    this.asuDepRequired = 'NON',
     this.asuDepTime = '',
     this.asuDepTo = '',
     this.pisteDepHoldDoorClosed = '',
     this.pisteDepFodAfter = '',
     this.pisteDepRmk = '',
     List<String>? pisteDepRemarks,
+    this.pisteDepIncidentRequired = 'NON',
+    this.pisteDepIncidentDesc = '',
     this.pisteDepAgents = '',
     this.pisteArrAgentsOnGround = '',
     this.pisteArrEqptPos = '',
@@ -344,20 +392,22 @@ class FlightReportData {
     this.offloadBagsStart = '',
     this.offloadBagsEnd = '',
     this.bagsArrCount = '',
-    this.lavatoryArrRequired = 'NO',
+    this.lavatoryArrRequired = 'NON',
     this.lavatoryArrFrom = '',
     this.lavatoryArrTo = '',
     this.firstBagBelt = '',
     this.lastBagBelt = '',
     this.pisteArrHoldDoorClosed = '',
-    this.gpuArrRequired = 'NO',
+    this.gpuArrRequired = 'NON',
     this.gpuArrTime = '',
     this.gpuArrTo = '',
-    this.asuArrRequired = 'NO',
+    this.asuArrRequired = 'NON',
     this.asuArrTime = '',
     this.asuArrTo = '',
     this.pisteArrRmk = '',
     List<String>? pisteArrRemarks,
+    this.pisteArrIncidentRequired = 'NON',
+    this.pisteArrIncidentDesc = '',
     this.pisteArrAgents = '',
     List<DelayLine>? delays,
   })  : intlAudits = intlAudits ?? [],
@@ -377,8 +427,39 @@ class FlightReportData {
         return t.isNotEmpty && t != 'N/A';
       });
 
+  static String normalizeOuiNon(String raw, [String fallback = '']) {
+    final t = raw.trim().toUpperCase();
+    if (t == 'YES' || t == 'OUI') return 'OUI';
+    if (t == 'NO' || t == 'NON') return 'NON';
+    if (t == 'N/A') return 'N/A';
+    return t.isEmpty ? fallback : raw;
+  }
+
+  static bool isCobusRotationsExceeded(String raw) {
+    final n = int.tryParse(raw.trim());
+    return n != null && n > 2;
+  }
+
+  bool get isCobusRotationsDepExceeded =>
+      isCobusRotationsExceeded(cobusRotationsDep);
+
+  bool get isCobusRotationsArrExceeded =>
+      isCobusRotationsExceeded(cobusRotationsArr);
+
+  bool get isVipMinibusDepExceeded =>
+      normalizeOuiNon(vipMinibusDepRequired) == 'OUI' &&
+      isCobusRotationsExceeded(vipMinibusDepRotations);
+
+  bool get isVipMinibusArrExceeded =>
+      normalizeOuiNon(vipMinibusArrRequired) == 'OUI' &&
+      isCobusRotationsExceeded(vipMinibusArrRotations);
+
   bool get hasPassageData =>
       submittedByPassage ||
+      normalizeOuiNon(vipMinibusDepRequired) == 'OUI' ||
+      normalizeOuiNon(vipMinibusArrRequired) == 'OUI' ||
+      normalizeOuiNon(passageDepIncidentRequired) == 'OUI' ||
+      normalizeOuiNon(passageArrIncidentRequired) == 'OUI' ||
       _hasMeaningful(passageDepRemarks) ||
       _hasMeaningful(passageArrRemarks) ||
       _hasMeaningful([
@@ -391,23 +472,36 @@ class FlightReportData {
         chkOpen,
         chkClose,
         chkCloseObs,
+        flightClosureSent,
         paxCobusFirst,
         paxCobusLast,
+        cobusRotationsDep,
+        cobusRotationsDepReason,
+        vipMinibusDepRotations,
+        vipMinibusDepReason,
         paxAcFirst,
         paxAcLast,
         passageDepRmk,
+        passageDepIncidentDesc,
         passageDepAgents,
         arrAgentsSetup,
         paxDeboardFirst,
         cabinBagFirst,
         cabinBagLast,
         paxDeboardLast,
+        cobusRotationsArr,
+        cobusRotationsArrReason,
+        vipMinibusArrRotations,
+        vipMinibusArrReason,
         passageArrRmk,
+        passageArrIncidentDesc,
         passageArrAgents,
       ]);
 
   bool get hasOpsData =>
       submittedByOps ||
+      normalizeOuiNon(opsDepIncidentRequired) == 'OUI' ||
+      normalizeOuiNon(opsArrIncidentRequired) == 'OUI' ||
       _hasMeaningful(opsDepRemarks) ||
       _hasMeaningful(opsArrRemarks) ||
       _hasMeaningful([
@@ -420,9 +514,11 @@ class FlightReportData {
         opsDepSetupTime,
         opsDepCrewArrAirport,
         opsDepFirstContactCrew,
+        opsDepFlightFolderToCrew,
         opsDepFuelRequest,
         opsDepSnpcSent,
         opsDepSnpcArrivalTime,
+        opsFlightClosureReceived,
         opsFlightClosureToCrew,
         opsWeatherToCrew,
         opsBoardingToGateReader,
@@ -431,21 +527,26 @@ class FlightReportData {
         opsDepOffBlock,
         opsDepTakeoff,
         opsDepRmk,
+        opsDepIncidentDesc,
         opsDepAgents,
         opsArrAgentOnGround,
         opsArrSetupTime,
         opsArrOnBlock,
         opsArrFirstContactCrew,
+        opsArrFlightFolderToCrew,
         paxArr,
         opsArrFuelRequest,
         opsArrSnpcSent,
         snpcArrivalTime,
         cabinDoorClosedArr,
         opsArrRmk,
+        opsArrIncidentDesc,
       ]);
 
   bool get hasPisteData =>
       submittedByPiste ||
+      normalizeOuiNon(pisteDepIncidentRequired) == 'OUI' ||
+      normalizeOuiNon(pisteArrIncidentRequired) == 'OUI' ||
       _hasMeaningful(pisteDepRemarks) ||
       _hasMeaningful(pisteArrRemarks) ||
       _hasMeaningful([
@@ -457,6 +558,7 @@ class FlightReportData {
         pisteDepBagHoldCount,
         pisteDepBagCabinCount,
         bagSearchTime,
+        bagSearchTo,
         gpuConnected,
         gpuDepTo,
         lavatoryDepTime,
@@ -466,6 +568,7 @@ class FlightReportData {
         pisteDepHoldDoorClosed,
         pisteDepFodAfter,
         pisteDepRmk,
+        pisteDepIncidentDesc,
         pisteDepAgents,
         pisteArrAgentsOnGround,
         pisteArrEqptPos,
@@ -484,6 +587,7 @@ class FlightReportData {
         asuArrTime,
         asuArrTo,
         pisteArrRmk,
+        pisteArrIncidentDesc,
         pisteArrAgents,
       ]);
 
@@ -543,7 +647,8 @@ class FlightReportData {
 
     String toggleYesNo(String current, bool active, String defaultActive) {
       if (!active) return 'N/A';
-      if (current == 'YES' || current == 'NO') return current;
+      final norm = normalizeOuiNon(current);
+      if (norm == 'OUI' || norm == 'NON') return norm;
       return defaultActive;
     }
 
@@ -569,27 +674,51 @@ class FlightReportData {
     topBoardingCabinReady = toggle(topBoardingCabinReady, depActive);
     paxCobusFirst = toggle(paxCobusFirst, depActive);
     paxCobusLast = toggle(paxCobusLast, depActive);
+    cobusRotationsDep = toggle(cobusRotationsDep, depActive);
+    cobusRotationsDepReason = !depActive
+        ? 'N/A'
+        : (isCobusRotationsDepExceeded
+            ? (cobusRotationsDepReason.trim().toUpperCase() == 'N/A'
+                ? ''
+                : cobusRotationsDepReason)
+            : '');
+    vipMinibusDepRequired = toggleYesNo(vipMinibusDepRequired, depActive, 'NON');
+    vipMinibusDepRotations =
+        toggle(vipMinibusDepRotations, depActive && vipMinibusDepRequired == 'OUI');
+    vipMinibusDepReason = !depActive
+        ? 'N/A'
+        : (isVipMinibusDepExceeded
+            ? (vipMinibusDepReason.trim().toUpperCase() == 'N/A'
+                ? ''
+                : vipMinibusDepReason)
+            : '');
     paxAcFirst = toggle(paxAcFirst, depActive);
     paxAcLast = toggle(paxAcLast, depActive);
-    pilHanded = toggleYesNo(pilHanded, depActive, 'YES');
-    pilHandedObs = toggle(pilHandedObs, depActive && pilHanded == 'NO');
+    pilHanded = toggleYesNo(pilHanded, depActive, 'OUI');
+    pilHandedObs = toggle(pilHandedObs, depActive && pilHanded == 'NON');
     depBagsHoldPcs = toggle(depBagsHoldPcs, false);
     depBagsHoldKg = toggle(depBagsHoldKg, false);
     boardingDoorClosed = toggle(boardingDoorClosed, false);
     passageDepRmk = toggle(passageDepRmk, depActive);
+    passageDepIncidentRequired =
+        toggleYesNo(passageDepIncidentRequired, depActive, 'NON');
+    passageDepIncidentDesc = toggle(
+        passageDepIncidentDesc, depActive && passageDepIncidentRequired == 'OUI');
     passageDepAgents = toggle(passageDepAgents, depActive);
 
     final depOnly = nextMode == FlightOpMode.departureOnly;
     final arrOnly = nextMode == FlightOpMode.arrivalOnly;
+    final turnaround = nextMode == FlightOpMode.turnaround;
 
     opsDepAgentOnGround = toggle(opsDepAgentOnGround, depOnly);
     opsDepSetupTime = toggle(opsDepSetupTime, depOnly);
     opsDepCrewArrAirport = toggle(opsDepCrewArrAirport, depOnly);
     opsDepFirstContactCrew = toggle(opsDepFirstContactCrew, depOnly);
-    opsDepFuelRequired = toggleYesNo(opsDepFuelRequired, depOnly, 'NO');
-    opsDepFuelRequest = toggle(opsDepFuelRequest, depOnly && opsDepFuelRequired == 'YES');
-    opsDepSnpcSent = toggle(opsDepSnpcSent, depOnly && opsDepFuelRequired == 'YES');
-    opsDepSnpcArrivalTime = toggle(opsDepSnpcArrivalTime, depOnly && opsDepFuelRequired == 'YES');
+    opsDepFlightFolderToCrew = toggle(opsDepFlightFolderToCrew, depOnly);
+    opsDepFuelRequired = toggleYesNo(opsDepFuelRequired, depOnly, 'NON');
+    opsDepFuelRequest = toggle(opsDepFuelRequest, depOnly && opsDepFuelRequired == 'OUI');
+    opsDepSnpcSent = toggle(opsDepSnpcSent, depOnly && opsDepFuelRequired == 'OUI');
+    opsDepSnpcArrivalTime = toggle(opsDepSnpcArrivalTime, depOnly && opsDepFuelRequired == 'OUI');
     opsFlightClosureReceived = toggle(opsFlightClosureReceived, depActive);
     opsFlightClosureToCrew = toggle(opsFlightClosureToCrew, depActive);
     opsWeatherToCrew = toggle(opsWeatherToCrew, depActive);
@@ -600,6 +729,10 @@ class FlightReportData {
     opsDepOffBlock = toggle(opsDepOffBlock, depActive);
     opsDepTakeoff = toggle(opsDepTakeoff, depActive);
     opsDepRmk = toggle(opsDepRmk, depActive);
+    opsDepIncidentRequired =
+        toggleYesNo(opsDepIncidentRequired, depActive, 'NON');
+    opsDepIncidentDesc =
+        toggle(opsDepIncidentDesc, depActive && opsDepIncidentRequired == 'OUI');
     opsDepAgents = toggle(opsDepAgents, depActive);
 
     pisteDepEqptPos = toggle(pisteDepEqptPos, depOnly);
@@ -609,20 +742,25 @@ class FlightReportData {
     baggageLoadingEnd = toggle(baggageLoadingEnd, depActive);
     pisteDepBagHoldCount = toggle(pisteDepBagHoldCount, depActive);
     pisteDepBagCabinCount = toggle(pisteDepBagCabinCount, depActive);
-    bagSearchRequired = toggleYesNo(bagSearchRequired, depActive, 'NO');
-    gpuRequired = toggleYesNo(gpuRequired, depActive, 'NO');
-    lavatoryDepRequired = toggleYesNo(lavatoryDepRequired, depActive, 'NO');
-    asuDepRequired = toggleYesNo(asuDepRequired, depActive, 'NO');
-    bagSearchTime = toggle(bagSearchTime, depActive && bagSearchRequired == 'YES');
-    gpuConnected = toggle(gpuConnected, depActive && gpuRequired == 'YES');
-    gpuDepTo = toggle(gpuDepTo, depActive && gpuRequired == 'YES');
-    lavatoryDepTime = toggle(lavatoryDepTime, depActive && lavatoryDepRequired == 'YES');
-    lavatoryDepTo = toggle(lavatoryDepTo, depActive && lavatoryDepRequired == 'YES');
-    asuDepTime = toggle(asuDepTime, depActive && asuDepRequired == 'YES');
-    asuDepTo = toggle(asuDepTo, depActive && asuDepRequired == 'YES');
+    bagSearchRequired = toggleYesNo(bagSearchRequired, depActive, 'NON');
+    gpuRequired = toggleYesNo(gpuRequired, depActive, 'NON');
+    lavatoryDepRequired = toggleYesNo(lavatoryDepRequired, depActive, 'NON');
+    asuDepRequired = toggleYesNo(asuDepRequired, depActive, 'NON');
+    bagSearchTime = toggle(bagSearchTime, depActive && bagSearchRequired == 'OUI');
+    bagSearchTo = toggle(bagSearchTo, depActive && bagSearchRequired == 'OUI');
+    gpuConnected = toggle(gpuConnected, depActive && gpuRequired == 'OUI');
+    gpuDepTo = toggle(gpuDepTo, depActive && gpuRequired == 'OUI');
+    lavatoryDepTime = toggle(lavatoryDepTime, depActive && lavatoryDepRequired == 'OUI');
+    lavatoryDepTo = toggle(lavatoryDepTo, depActive && lavatoryDepRequired == 'OUI');
+    asuDepTime = toggle(asuDepTime, depActive && asuDepRequired == 'OUI');
+    asuDepTo = toggle(asuDepTo, depActive && asuDepRequired == 'OUI');
     pisteDepHoldDoorClosed = toggle(pisteDepHoldDoorClosed, depActive);
     pisteDepFodAfter = toggle(pisteDepFodAfter, depActive);
     pisteDepRmk = toggle(pisteDepRmk, depActive);
+    pisteDepIncidentRequired =
+        toggleYesNo(pisteDepIncidentRequired, depActive, 'NON');
+    pisteDepIncidentDesc = toggle(
+        pisteDepIncidentDesc, depActive && pisteDepIncidentRequired == 'OUI');
     pisteDepAgents = toggle(pisteDepAgents, depActive);
 
     // Arrivée
@@ -633,20 +771,47 @@ class FlightReportData {
     cabinBagFirst = toggle(cabinBagFirst, arrActive);
     cabinBagLast = toggle(cabinBagLast, arrActive);
     paxDeboardLast = toggle(paxDeboardLast, arrActive);
+    cobusRotationsArr = toggle(cobusRotationsArr, arrActive);
+    cobusRotationsArrReason = !arrActive
+        ? 'N/A'
+        : (isCobusRotationsArrExceeded
+            ? (cobusRotationsArrReason.trim().toUpperCase() == 'N/A'
+                ? ''
+                : cobusRotationsArrReason)
+            : '');
+    vipMinibusArrRequired = toggleYesNo(vipMinibusArrRequired, arrActive, 'NON');
+    vipMinibusArrRotations =
+        toggle(vipMinibusArrRotations, arrActive && vipMinibusArrRequired == 'OUI');
+    vipMinibusArrReason = !arrActive
+        ? 'N/A'
+        : (isVipMinibusArrExceeded
+            ? (vipMinibusArrReason.trim().toUpperCase() == 'N/A'
+                ? ''
+                : vipMinibusArrReason)
+            : '');
     passageArrRmk = toggle(passageArrRmk, arrActive);
+    passageArrIncidentRequired =
+        toggleYesNo(passageArrIncidentRequired, arrActive, 'NON');
+    passageArrIncidentDesc = toggle(
+        passageArrIncidentDesc, arrActive && passageArrIncidentRequired == 'OUI');
     passageArrAgents = toggle(passageArrAgents, arrActive);
 
     opsArrAgentOnGround = toggle(opsArrAgentOnGround, arrActive);
     opsArrSetupTime = toggle(opsArrSetupTime, arrActive);
     opsArrOnBlock = toggle(opsArrOnBlock, arrActive);
     opsArrFirstContactCrew = toggle(opsArrFirstContactCrew, arrActive);
+    opsArrFlightFolderToCrew = toggle(opsArrFlightFolderToCrew, turnaround);
     paxArr = toggle(paxArr, arrActive);
-    opsArrFuelRequired = toggleYesNo(opsArrFuelRequired, arrActive, 'NO');
-    opsArrFuelRequest = toggle(opsArrFuelRequest, arrActive && opsArrFuelRequired == 'YES');
-    opsArrSnpcSent = toggle(opsArrSnpcSent, arrActive && opsArrFuelRequired == 'YES');
-    snpcArrivalTime = toggle(snpcArrivalTime, arrActive && opsArrFuelRequired == 'YES');
+    opsArrFuelRequired = toggleYesNo(opsArrFuelRequired, arrActive, 'NON');
+    opsArrFuelRequest = toggle(opsArrFuelRequest, arrActive && opsArrFuelRequired == 'OUI');
+    opsArrSnpcSent = toggle(opsArrSnpcSent, arrActive && opsArrFuelRequired == 'OUI');
+    snpcArrivalTime = toggle(snpcArrivalTime, arrActive && opsArrFuelRequired == 'OUI');
     cabinDoorClosedArr = toggle(cabinDoorClosedArr, arrOnly);
     opsArrRmk = toggle(opsArrRmk, arrActive);
+    opsArrIncidentRequired =
+        toggleYesNo(opsArrIncidentRequired, arrActive, 'NON');
+    opsArrIncidentDesc =
+        toggle(opsArrIncidentDesc, arrActive && opsArrIncidentRequired == 'OUI');
 
     pisteArrAgentsOnGround = toggle(pisteArrAgentsOnGround, arrActive);
     pisteArrEqptPos = toggle(pisteArrEqptPos, arrActive);
@@ -655,19 +820,23 @@ class FlightReportData {
     offloadBagsStart = toggle(offloadBagsStart, arrActive);
     offloadBagsEnd = toggle(offloadBagsEnd, arrActive);
     bagsArrCount = toggle(bagsArrCount, arrActive);
-    lavatoryArrRequired = toggleYesNo(lavatoryArrRequired, arrActive, 'NO');
-    gpuArrRequired = toggleYesNo(gpuArrRequired, arrActive, 'NO');
-    asuArrRequired = toggleYesNo(asuArrRequired, arrActive, 'NO');
-    lavatoryArrFrom = toggle(lavatoryArrFrom, arrActive && lavatoryArrRequired == 'YES');
-    lavatoryArrTo = toggle(lavatoryArrTo, arrActive && lavatoryArrRequired == 'YES');
-    gpuArrTime = toggle(gpuArrTime, arrActive && gpuArrRequired == 'YES');
-    gpuArrTo = toggle(gpuArrTo, arrActive && gpuArrRequired == 'YES');
-    asuArrTime = toggle(asuArrTime, arrActive && asuArrRequired == 'YES');
-    asuArrTo = toggle(asuArrTo, arrActive && asuArrRequired == 'YES');
+    lavatoryArrRequired = toggleYesNo(lavatoryArrRequired, arrActive, 'NON');
+    gpuArrRequired = toggleYesNo(gpuArrRequired, arrActive, 'NON');
+    asuArrRequired = toggleYesNo(asuArrRequired, arrActive, 'NON');
+    lavatoryArrFrom = toggle(lavatoryArrFrom, arrActive && lavatoryArrRequired == 'OUI');
+    lavatoryArrTo = toggle(lavatoryArrTo, arrActive && lavatoryArrRequired == 'OUI');
+    gpuArrTime = toggle(gpuArrTime, arrActive && gpuArrRequired == 'OUI');
+    gpuArrTo = toggle(gpuArrTo, arrActive && gpuArrRequired == 'OUI');
+    asuArrTime = toggle(asuArrTime, arrActive && asuArrRequired == 'OUI');
+    asuArrTo = toggle(asuArrTo, arrActive && asuArrRequired == 'OUI');
     firstBagBelt = toggle(firstBagBelt, arrActive);
     lastBagBelt = toggle(lastBagBelt, arrActive);
     pisteArrHoldDoorClosed = toggle(pisteArrHoldDoorClosed, arrOnly);
     pisteArrRmk = toggle(pisteArrRmk, arrActive);
+    pisteArrIncidentRequired =
+        toggleYesNo(pisteArrIncidentRequired, arrActive, 'NON');
+    pisteArrIncidentDesc = toggle(
+        pisteArrIncidentDesc, arrActive && pisteArrIncidentRequired == 'OUI');
     pisteArrAgents = toggle(pisteArrAgents, arrActive);
   }
 
@@ -911,12 +1080,13 @@ class FlightReportData {
   }
 
   int? snpcWaitMinutes() {
-    if (!isArrivalActive || opsArrFuelRequired != 'YES') return null;
+    if (!isArrivalActive || normalizeOuiNon(opsArrFuelRequired) != 'OUI') return null;
     return diffMinutes(opsArrSnpcSent, snpcArrivalTime);
   }
 
   int? depSnpcWaitMinutes() {
-    if (opMode != FlightOpMode.departureOnly || opsDepFuelRequired != 'YES') {
+    if (opMode != FlightOpMode.departureOnly ||
+        normalizeOuiNon(opsDepFuelRequired) != 'OUI') {
       return null;
     }
     return diffMinutes(opsDepSnpcSent, opsDepSnpcArrivalTime);
@@ -1042,10 +1212,23 @@ class FlightReportData {
               fieldId: 'topBoardingCabinReady', isTime: true);
           req('1er Pax Cobus', paxCobusFirst, isTime: true);
           req('Dernier Pax Cobus', paxCobusLast, isTime: true);
+          req('Nbre rotations Cobus (emb.)', cobusRotationsDep);
+          if (isCobusRotationsDepExceeded) {
+            req('Motif rotations > 2 (Emb.)', cobusRotationsDepReason);
+          }
+          if (normalizeOuiNon(vipMinibusDepRequired) == 'OUI') {
+            req('Minibus VIP rotations (emb.)', vipMinibusDepRotations);
+            if (isVipMinibusDepExceeded) {
+              req('Motif minibus VIP > 2 (Emb.)', vipMinibusDepReason);
+            }
+          }
           req('1er Pax Avion', paxAcFirst, isTime: true);
           req('Dernier Pax Avion', paxAcLast, isTime: true);
           req('Remise PIL', pilHanded);
-          if (pilHanded == 'NO') req('Obs. PIL', pilHandedObs);
+          if (normalizeOuiNon(pilHanded) == 'NON') req('Obs. PIL', pilHandedObs);
+          if (normalizeOuiNon(passageDepIncidentRequired) == 'OUI') {
+            req('Description incident Passage Dép', passageDepIncidentDesc);
+          }
           req('Agent(s) Passage Dép', passageDepAgents);
         }
         break;
@@ -1058,6 +1241,19 @@ class FlightReportData {
           req('1er bagage cabine', cabinBagFirst, isTime: true);
           req('Dernier bagage cabine', cabinBagLast, isTime: true);
           req('Dernier Pax débarqué', paxDeboardLast, isTime: true);
+          req('Nbre rotations Cobus (déb.)', cobusRotationsArr);
+          if (isCobusRotationsArrExceeded) {
+            req('Motif rotations > 2 (Déb.)', cobusRotationsArrReason);
+          }
+          if (normalizeOuiNon(vipMinibusArrRequired) == 'OUI') {
+            req('Minibus VIP rotations (déb.)', vipMinibusArrRotations);
+            if (isVipMinibusArrExceeded) {
+              req('Motif minibus VIP > 2 (Déb.)', vipMinibusArrReason);
+            }
+          }
+          if (normalizeOuiNon(passageArrIncidentRequired) == 'OUI') {
+            req('Description incident Passage Arr', passageArrIncidentDesc);
+          }
           req('Agent(s) Passage Arr', passageArrAgents);
         }
         break;
@@ -1068,8 +1264,10 @@ class FlightReportData {
             req('Nom agent opérations Dép', opsDepAgentOnGround);
             req('Mise en place terrain Dép', opsDepSetupTime, isTime: true);
             req('Arrivée crew', opsDepCrewArrAirport, isTime: true);
-            req('1er contact crew', opsDepFirstContactCrew, isTime: true);
-            if (opsDepFuelRequired == 'YES') {
+            req('1er contact avec crew', opsDepFirstContactCrew, isTime: true);
+            req('Remise dossier vol au crew', opsDepFlightFolderToCrew,
+                isTime: true);
+            if (normalizeOuiNon(opsDepFuelRequired) == 'OUI') {
               req('Demande fuel crew', opsDepFuelRequest, isTime: true);
               req('Transmission SNPC', opsDepSnpcSent, isTime: true);
               req('Heure arrivée SNPC Dép', opsDepSnpcArrivalTime, isTime: true);
@@ -1086,6 +1284,9 @@ class FlightReportData {
           req('Fermeture porte cabine Dép', opsCabinDoorClosedDep, isTime: true);
           req('Block Départ', opsDepOffBlock, isTime: true);
           req('Décollage', opsDepTakeoff, isTime: true);
+          if (normalizeOuiNon(opsDepIncidentRequired) == 'OUI') {
+            req('Description incident Ops Dép', opsDepIncidentDesc);
+          }
           req('Agent(s) Opérations Dép', opsDepAgents);
         }
         break;
@@ -1095,15 +1296,21 @@ class FlightReportData {
           req('Nom agent opérations Arr', opsArrAgentOnGround);
           req('Mise en place terrain Arr', opsArrSetupTime, isTime: true);
           req('Block arrivée', opsArrOnBlock, isTime: true);
-          req('1er contact crew Arr', opsArrFirstContactCrew, isTime: true);
+          req('1er contact avec crew', opsArrFirstContactCrew, isTime: true);
+          if (opMode == FlightOpMode.turnaround) {
+            req('Remise dossier vol au crew', opsArrFlightFolderToCrew);
+          }
           req('Nbre pax arrivée', paxArr);
-          if (opsArrFuelRequired == 'YES') {
+          if (normalizeOuiNon(opsArrFuelRequired) == 'OUI') {
             req('Demande fuel Arr', opsArrFuelRequest, isTime: true);
             req('Transmission msg SNPC', opsArrSnpcSent, isTime: true);
             req('Heure arrivée SNPC', snpcArrivalTime, isTime: true);
           }
           if (opMode == FlightOpMode.arrivalOnly) {
             req('Fermeture porte cabine Arr', cabinDoorClosedArr, isTime: true);
+          }
+          if (normalizeOuiNon(opsArrIncidentRequired) == 'OUI') {
+            req('Description incident Ops Arr', opsArrIncidentDesc);
           }
         }
         break;
@@ -1121,24 +1328,30 @@ class FlightReportData {
           req('Chargement dernier bag', baggageLoadingEnd, isTime: true);
           req('Bag Dep Soute', pisteDepBagHoldCount);
           req('Bag Dep Cabine', pisteDepBagCabinCount);
-          if (bagSearchRequired == 'YES') {
-            req('Heure recherche bag', bagSearchTime, isTime: true);
+          if (normalizeOuiNon(bagSearchRequired) == 'OUI') {
+            req('Recherche bag. (De)', bagSearchTime, isTime: true);
+            req('Recherche bag. (À)', bagSearchTo, isTime: true);
           }
-          if (!hidden.contains('gpuDepRow') && gpuRequired == 'YES') {
+          if (!hidden.contains('gpuDepRow') &&
+              normalizeOuiNon(gpuRequired) == 'OUI') {
             req('GPU Dép (De)', gpuConnected, isTime: true);
             req('GPU Dép (À)', gpuDepTo, isTime: true);
           }
           if (!hidden.contains('lavatoryDepRow') &&
-              lavatoryDepRequired == 'YES') {
+              normalizeOuiNon(lavatoryDepRequired) == 'OUI') {
             req('Vidange Dép (De)', lavatoryDepTime, isTime: true);
             req('Vidange Dép (À)', lavatoryDepTo, isTime: true);
           }
-          if (!hidden.contains('asuDepRow') && asuDepRequired == 'YES') {
+          if (!hidden.contains('asuDepRow') &&
+              normalizeOuiNon(asuDepRequired) == 'OUI') {
             req('ASU Dép (De)', asuDepTime, isTime: true);
             req('ASU Dép (À)', asuDepTo, isTime: true);
           }
           req('Fermeture porte soute Dép', pisteDepHoldDoorClosed, isTime: true);
           req('Fouille FOD après départ', pisteDepFodAfter, isTime: true);
+          if (normalizeOuiNon(pisteDepIncidentRequired) == 'OUI') {
+            req('Description incident Piste Dép', pisteDepIncidentDesc);
+          }
           req('Agents Piste Dép', pisteDepAgents);
         }
         break;
@@ -1154,7 +1367,7 @@ class FlightReportData {
           req('Déchargement 1er bag soute', offloadBagsStart, isTime: true);
           req('Déchargement dernier bag soute', offloadBagsEnd, isTime: true);
           req('Bagages Arrv', bagsArrCount);
-          if (lavatoryArrRequired == 'YES') {
+          if (normalizeOuiNon(lavatoryArrRequired) == 'OUI') {
             req('Vidange Arr (De)', lavatoryArrFrom, isTime: true);
             req('Vidange Arr (À)', lavatoryArrTo, isTime: true);
           }
@@ -1164,13 +1377,18 @@ class FlightReportData {
             req('Fermeture porte soute Arr', pisteArrHoldDoorClosed,
                 isTime: true);
           }
-          if (!hidden.contains('gpuArrRow') && gpuArrRequired == 'YES') {
+          if (!hidden.contains('gpuArrRow') &&
+              normalizeOuiNon(gpuArrRequired) == 'OUI') {
             req('GPU Arr (De)', gpuArrTime, isTime: true);
             req('GPU Arr (À)', gpuArrTo, isTime: true);
           }
-          if (!hidden.contains('asuArrRow') && asuArrRequired == 'YES') {
+          if (!hidden.contains('asuArrRow') &&
+              normalizeOuiNon(asuArrRequired) == 'OUI') {
             req('ASU Arr (De)', asuArrTime, isTime: true);
             req('ASU Arr (À)', asuArrTo, isTime: true);
+          }
+          if (normalizeOuiNon(pisteArrIncidentRequired) == 'OUI') {
+            req('Description incident Piste Arr', pisteArrIncidentDesc);
           }
           req('Agents Piste Arr', pisteArrAgents);
         }
@@ -1298,6 +1516,7 @@ class FlightReportData {
     opsDepSetupTime = norm(opsDepSetupTime);
     opsDepCrewArrAirport = norm(opsDepCrewArrAirport);
     opsDepFirstContactCrew = norm(opsDepFirstContactCrew);
+    opsDepFlightFolderToCrew = norm(opsDepFlightFolderToCrew);
     opsDepFuelRequest = norm(opsDepFuelRequest);
     opsDepSnpcSent = norm(opsDepSnpcSent);
     opsDepSnpcArrivalTime = norm(opsDepSnpcArrivalTime);
@@ -1323,6 +1542,7 @@ class FlightReportData {
     baggageLoadingStart = norm(baggageLoadingStart);
     baggageLoadingEnd = norm(baggageLoadingEnd);
     bagSearchTime = norm(bagSearchTime);
+    bagSearchTo = norm(bagSearchTo);
     gpuConnected = norm(gpuConnected);
     gpuDepTo = norm(gpuDepTo);
     lavatoryDepTime = norm(lavatoryDepTime);
@@ -1404,6 +1624,11 @@ class FlightReportData {
         'topBoardingCabinReady': topBoardingCabinReady,
         'paxCobusFirst': paxCobusFirst,
         'paxCobusLast': paxCobusLast,
+        'cobusRotationsDep': cobusRotationsDep,
+        'cobusRotationsDepReason': cobusRotationsDepReason,
+        'vipMinibusDepRequired': vipMinibusDepRequired,
+        'vipMinibusDepRotations': vipMinibusDepRotations,
+        'vipMinibusDepReason': vipMinibusDepReason,
         'paxAcFirst': paxAcFirst,
         'paxAcLast': paxAcLast,
         'pilHanded': pilHanded,
@@ -1415,21 +1640,31 @@ class FlightReportData {
             ? passageDepRemarks.where((e) => e.trim().isNotEmpty).join(' ; ')
             : passageDepRmk,
         'passageDepRemarks': passageDepRemarks,
+        'passageDepIncidentRequired': passageDepIncidentRequired,
+        'passageDepIncidentDesc': passageDepIncidentDesc,
         'passageDepAgents': passageDepAgents,
         'arrAgentsSetup': arrAgentsSetup,
         'paxDeboardFirst': paxDeboardFirst,
         'cabinBagFirst': cabinBagFirst,
         'cabinBagLast': cabinBagLast,
         'paxDeboardLast': paxDeboardLast,
+        'cobusRotationsArr': cobusRotationsArr,
+        'cobusRotationsArrReason': cobusRotationsArrReason,
+        'vipMinibusArrRequired': vipMinibusArrRequired,
+        'vipMinibusArrRotations': vipMinibusArrRotations,
+        'vipMinibusArrReason': vipMinibusArrReason,
         'passageArrRmk': passageArrRemarks.isNotEmpty
             ? passageArrRemarks.where((e) => e.trim().isNotEmpty).join(' ; ')
             : passageArrRmk,
         'passageArrRemarks': passageArrRemarks,
+        'passageArrIncidentRequired': passageArrIncidentRequired,
+        'passageArrIncidentDesc': passageArrIncidentDesc,
         'passageArrAgents': passageArrAgents,
         'opsDepAgentOnGround': opsDepAgentOnGround,
         'opsDepSetupTime': opsDepSetupTime,
         'opsDepCrewArrAirport': opsDepCrewArrAirport,
         'opsDepFirstContactCrew': opsDepFirstContactCrew,
+        'opsDepFlightFolderToCrew': opsDepFlightFolderToCrew,
         'opsDepFuelRequired': opsDepFuelRequired,
         'opsDepFuelRequest': opsDepFuelRequest,
         'opsDepSnpcSent': opsDepSnpcSent,
@@ -1447,11 +1682,14 @@ class FlightReportData {
             ? opsDepRemarks.where((e) => e.trim().isNotEmpty).join(' ; ')
             : opsDepRmk,
         'opsDepRemarks': opsDepRemarks,
+        'opsDepIncidentRequired': opsDepIncidentRequired,
+        'opsDepIncidentDesc': opsDepIncidentDesc,
         'opsDepAgents': opsDepAgents,
         'opsArrAgentOnGround': opsArrAgentOnGround,
         'opsArrSetupTime': opsArrSetupTime,
         'opsArrOnBlock': opsArrOnBlock,
         'opsArrFirstContactCrew': opsArrFirstContactCrew,
+        'opsArrFlightFolderToCrew': opsArrFlightFolderToCrew,
         'paxArr': paxArr,
         'opsArrFuelRequired': opsArrFuelRequired,
         'opsArrFuelRequest': opsArrFuelRequest,
@@ -1462,6 +1700,8 @@ class FlightReportData {
             ? opsArrRemarks.where((e) => e.trim().isNotEmpty).join(' ; ')
             : opsArrRmk,
         'opsArrRemarks': opsArrRemarks,
+        'opsArrIncidentRequired': opsArrIncidentRequired,
+        'opsArrIncidentDesc': opsArrIncidentDesc,
         'pisteDepEqptPos': pisteDepEqptPos,
         'pisteDepAgentsOnGround': pisteDepAgentsOnGround,
         'pisteDepHoldDoorOpen': pisteDepHoldDoorOpen,
@@ -1471,6 +1711,7 @@ class FlightReportData {
         'pisteDepBagCabinCount': pisteDepBagCabinCount,
         'bagSearchRequired': bagSearchRequired,
         'bagSearchTime': bagSearchTime,
+        'bagSearchTo': bagSearchTo,
         'gpuRequired': gpuRequired,
         'gpuConnected': gpuConnected,
         'gpuDepTo': gpuDepTo,
@@ -1486,6 +1727,8 @@ class FlightReportData {
             ? pisteDepRemarks.where((e) => e.trim().isNotEmpty).join(' ; ')
             : pisteDepRmk,
         'pisteDepRemarks': pisteDepRemarks,
+        'pisteDepIncidentRequired': pisteDepIncidentRequired,
+        'pisteDepIncidentDesc': pisteDepIncidentDesc,
         'pisteDepAgents': pisteDepAgents,
         'pisteArrAgentsOnGround': pisteArrAgentsOnGround,
         'pisteArrEqptPos': pisteArrEqptPos,
@@ -1510,6 +1753,8 @@ class FlightReportData {
             ? pisteArrRemarks.where((e) => e.trim().isNotEmpty).join(' ; ')
             : pisteArrRmk,
         'pisteArrRemarks': pisteArrRemarks,
+        'pisteArrIncidentRequired': pisteArrIncidentRequired,
+        'pisteArrIncidentDesc': pisteArrIncidentDesc,
         'pisteArrAgents': pisteArrAgents,
         'delays': delays.map((e) => e.toJson()).toList(),
       };
@@ -1543,6 +1788,7 @@ class FlightReportData {
       orElse: () => FlightOpMode.turnaround,
     );
     String s(String k, [String def = '']) => (j[k] ?? def).toString();
+    String yn(String k, [String def = 'NON']) => normalizeOuiNon(s(k, def), def);
 
     final rmkDep = s('passageDepRmk').isNotEmpty
         ? s('passageDepRmk')
@@ -1569,11 +1815,11 @@ class FlightReportData {
     final lavArrFrom = s('lavatoryArrFrom');
     final lavArrTo = s('lavatoryArrTo');
     final lavArrReq = s('lavatoryArrRequired').isNotEmpty
-        ? s('lavatoryArrRequired')
+        ? yn('lavatoryArrRequired')
         : ((lavArrFrom.isNotEmpty && lavArrFrom != 'N/A') ||
                 (lavArrTo.isNotEmpty && lavArrTo != 'N/A')
-            ? 'YES'
-            : 'NO');
+            ? 'OUI'
+            : 'NON');
 
     List<String> parseRmkList(String listKey, String legacyText) {
       final out = <String>[];
@@ -1603,8 +1849,8 @@ class FlightReportData {
             (s('opsArrSnpcSent').trim().isNotEmpty &&
                 s('opsArrSnpcSent').trim().toUpperCase() != 'N/A');
     final arrFuelReq = arrFuelReqRaw.isNotEmpty
-        ? arrFuelReqRaw
-        : (hasLegacyArrFuel ? 'YES' : 'NO');
+        ? normalizeOuiNon(arrFuelReqRaw, 'NON')
+        : (hasLegacyArrFuel ? 'OUI' : 'NON');
 
     return FlightReportData(
       opMode: mode,
@@ -1647,8 +1893,8 @@ class FlightReportData {
       zfw: s('zfw'),
       tow: s('tow'),
       notocRequired: s('notocRequired', 'NIL'),
-      apisCrew: s('apisCrew', 'YES'),
-      gendecSigned: s('gendecSigned', 'YES'),
+      apisCrew: yn('apisCrew', 'OUI'),
+      gendecSigned: yn('gendecSigned', 'OUI'),
       intlAudits: (j['intlAudits'] as List? ?? [])
           .map((e) => AuditLine.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
@@ -1662,29 +1908,44 @@ class FlightReportData {
       topBoardingCabinReady: s('topBoardingCabinReady'),
       paxCobusFirst: s('paxCobusFirst'),
       paxCobusLast: s('paxCobusLast'),
+      cobusRotationsDep: s('cobusRotationsDep'),
+      cobusRotationsDepReason: s('cobusRotationsDepReason'),
+      vipMinibusDepRequired: yn('vipMinibusDepRequired', 'NON'),
+      vipMinibusDepRotations: s('vipMinibusDepRotations'),
+      vipMinibusDepReason: s('vipMinibusDepReason'),
       paxAcFirst: s('paxAcFirst'),
       paxAcLast: s('paxAcLast'),
-      pilHanded: s('pilHanded', 'YES'),
+      pilHanded: yn('pilHanded', 'OUI'),
       pilHandedObs: s('pilHandedObs'),
       depBagsHoldPcs: s('depBagsHoldPcs'),
       depBagsHoldKg: s('depBagsHoldKg'),
       boardingDoorClosed: s('boardingDoorClosed'),
       passageDepRmk: rmkDep,
       passageDepRemarks: parsedDepRmks,
+      passageDepIncidentRequired: yn('passageDepIncidentRequired', 'NON'),
+      passageDepIncidentDesc: s('passageDepIncidentDesc'),
       passageDepAgents: s('passageDepAgents'),
       arrAgentsSetup: s('arrAgentsSetup'),
       paxDeboardFirst: s('paxDeboardFirst'),
       cabinBagFirst: s('cabinBagFirst'),
       cabinBagLast: s('cabinBagLast'),
       paxDeboardLast: s('paxDeboardLast'),
+      cobusRotationsArr: s('cobusRotationsArr'),
+      cobusRotationsArrReason: s('cobusRotationsArrReason'),
+      vipMinibusArrRequired: yn('vipMinibusArrRequired', 'NON'),
+      vipMinibusArrRotations: s('vipMinibusArrRotations'),
+      vipMinibusArrReason: s('vipMinibusArrReason'),
       passageArrRmk: rmkArr,
       passageArrRemarks: parsedArrRmks,
+      passageArrIncidentRequired: yn('passageArrIncidentRequired', 'NON'),
+      passageArrIncidentDesc: s('passageArrIncidentDesc'),
       passageArrAgents: s('passageArrAgents'),
       opsDepAgentOnGround: s('opsDepAgentOnGround'),
       opsDepSetupTime: s('opsDepSetupTime'),
       opsDepCrewArrAirport: s('opsDepCrewArrAirport'),
       opsDepFirstContactCrew: s('opsDepFirstContactCrew'),
-      opsDepFuelRequired: s('opsDepFuelRequired', 'NO'),
+      opsDepFlightFolderToCrew: s('opsDepFlightFolderToCrew'),
+      opsDepFuelRequired: yn('opsDepFuelRequired', 'NON'),
       opsDepFuelRequest: s('opsDepFuelRequest'),
       opsDepSnpcSent: s('opsDepSnpcSent'),
       opsDepSnpcArrivalTime: s('opsDepSnpcArrivalTime'),
@@ -1699,11 +1960,14 @@ class FlightReportData {
       opsDepTakeoff: s('opsDepTakeoff'),
       opsDepRmk: rmkOpsDep,
       opsDepRemarks: parsedOpsDepRmks,
+      opsDepIncidentRequired: yn('opsDepIncidentRequired', 'NON'),
+      opsDepIncidentDesc: s('opsDepIncidentDesc'),
       opsDepAgents: s('opsDepAgents'),
       opsArrAgentOnGround: s('opsArrAgentOnGround'),
       opsArrSetupTime: s('opsArrSetupTime'),
       opsArrOnBlock: s('opsArrOnBlock'),
       opsArrFirstContactCrew: s('opsArrFirstContactCrew'),
+      opsArrFlightFolderToCrew: s('opsArrFlightFolderToCrew'),
       paxArr: paxArrVal,
       opsArrFuelRequired: arrFuelReq,
       opsArrFuelRequest: s('opsArrFuelRequest'),
@@ -1712,6 +1976,8 @@ class FlightReportData {
       cabinDoorClosedArr: s('cabinDoorClosedArr'),
       opsArrRmk: rmkOpsArr,
       opsArrRemarks: parsedOpsArrRmks,
+      opsArrIncidentRequired: yn('opsArrIncidentRequired', 'NON'),
+      opsArrIncidentDesc: s('opsArrIncidentDesc'),
       pisteDepEqptPos: s('pisteDepEqptPos'),
       pisteDepAgentsOnGround: s('pisteDepAgentsOnGround'),
       pisteDepHoldDoorOpen: s('pisteDepHoldDoorOpen'),
@@ -1719,21 +1985,24 @@ class FlightReportData {
       baggageLoadingEnd: s('baggageLoadingEnd'),
       pisteDepBagHoldCount: s('pisteDepBagHoldCount'),
       pisteDepBagCabinCount: s('pisteDepBagCabinCount'),
-      bagSearchRequired: s('bagSearchRequired', 'NO'),
+      bagSearchRequired: yn('bagSearchRequired', 'NON'),
       bagSearchTime: s('bagSearchTime'),
-      gpuRequired: s('gpuRequired', 'NO'),
+      bagSearchTo: s('bagSearchTo'),
+      gpuRequired: yn('gpuRequired', 'NON'),
       gpuConnected: s('gpuConnected'),
       gpuDepTo: s('gpuDepTo'),
-      lavatoryDepRequired: s('lavatoryDepRequired', 'NO'),
+      lavatoryDepRequired: yn('lavatoryDepRequired', 'NON'),
       lavatoryDepTime: s('lavatoryDepTime'),
       lavatoryDepTo: s('lavatoryDepTo'),
-      asuDepRequired: s('asuDepRequired', 'NO'),
+      asuDepRequired: yn('asuDepRequired', 'NON'),
       asuDepTime: s('asuDepTime'),
       asuDepTo: s('asuDepTo'),
       pisteDepHoldDoorClosed: s('pisteDepHoldDoorClosed'),
       pisteDepFodAfter: s('pisteDepFodAfter'),
       pisteDepRmk: rmkPisteDep,
       pisteDepRemarks: parsedPisteDepRmks,
+      pisteDepIncidentRequired: yn('pisteDepIncidentRequired', 'NON'),
+      pisteDepIncidentDesc: s('pisteDepIncidentDesc'),
       pisteDepAgents: s('pisteDepAgents'),
       pisteArrAgentsOnGround: s('pisteArrAgentsOnGround'),
       pisteArrEqptPos: s('pisteArrEqptPos'),
@@ -1748,14 +2017,16 @@ class FlightReportData {
       firstBagBelt: s('firstBagBelt'),
       lastBagBelt: s('lastBagBelt'),
       pisteArrHoldDoorClosed: s('pisteArrHoldDoorClosed'),
-      gpuArrRequired: s('gpuArrRequired', 'NO'),
+      gpuArrRequired: yn('gpuArrRequired', 'NON'),
       gpuArrTime: s('gpuArrTime'),
       gpuArrTo: s('gpuArrTo'),
-      asuArrRequired: s('asuArrRequired', 'NO'),
+      asuArrRequired: yn('asuArrRequired', 'NON'),
       asuArrTime: s('asuArrTime'),
       asuArrTo: s('asuArrTo'),
       pisteArrRmk: rmkPisteArr,
       pisteArrRemarks: parsedPisteArrRmks,
+      pisteArrIncidentRequired: yn('pisteArrIncidentRequired', 'NON'),
+      pisteArrIncidentDesc: s('pisteArrIncidentDesc'),
       pisteArrAgents: s('pisteArrAgents'),
       delays: (j['delays'] as List? ?? [])
           .map((e) => DelayLine.fromJson(Map<String, dynamic>.from(e)))
