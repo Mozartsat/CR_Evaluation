@@ -40,6 +40,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
 
   String? _loadedReportKey;
   List<String> _loadedSourceKeys = [];
+  String? _expandedDateKey;
   RealtimeChannel? _realtimeChannel;
   Map<String, dynamic> _lastSyncedJson = {};
 
@@ -592,7 +593,12 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     }
   }
 
-  void _applyRowToReport(Map<String, dynamic> row) {
+  String _dateKeyForRow(Map<String, dynamic> row) {
+    final dateStr = (row['flight_date'] ?? '').toString().trim();
+    return dateStr.isEmpty ? 'Sans date' : dateStr;
+  }
+
+  void _applyRowToReport(Map<String, dynamic> row, {bool expandDate = false}) {
     final payload = Map<String, dynamic>.from(row['payload'] ?? {});
     final d = FlightReportData.fromJson(payload);
     d.ville = _selectedCity;
@@ -604,6 +610,9 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     _loadedReportKey = row['report_key']?.toString();
     _loadedSourceKeys = List<String>.from(row['source_keys'] ??
         [if (_loadedReportKey != null) _loadedReportKey!]);
+    if (expandDate) {
+      _expandedDateKey = _dateKeyForRow(row);
+    }
     _dirtyKeys.clear();
     _resetControllers();
     _report = d;
@@ -611,12 +620,15 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     _bumpStatus();
   }
 
-  void _resetToBlankReport() {
+  void _resetToBlankReport({bool collapseDates = false}) {
     final now = DateTime.now();
     final today =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     _loadedReportKey = null;
     _loadedSourceKeys = [];
+    if (collapseDates) {
+      _expandedDateKey = null;
+    }
     _dirtyKeys.clear();
     _resetControllers();
     _report = FlightReportData(ville: _selectedCity, flightDate: today);
@@ -702,13 +714,21 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
     }
   }
 
-  Future<void> _saveReport() async {
+  Future<void> _saveReport() => _persistReport(partial: false);
+
+  Future<void> _validatePartialTurnaround() => _persistReport(partial: true);
+
+  Future<void> _persistReport({required bool partial}) async {
     _report.normalizeAllTimesInPlace();
     _report.ville = _selectedCity;
 
     // Garde-fou Vol + Date obligatoire
     if (_report.flightNumber.trim().isEmpty || _report.flightDate.trim().isEmpty) {
-      final updated = await showFlightInitDialog(context, _report);
+      final updated = await showFlightInitDialog(
+        context,
+        _report,
+        existingDossiers: _savedDossiers,
+      );
       if (updated != null && mounted) {
         setState(() {
           _resetControllers();
@@ -720,24 +740,67 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
       return;
     }
 
-    final missing = _report.missingFieldsForProfile(
-      _profile,
-      hidden: _hiddenFields,
-      slaOpenMin: _slaCheckinOpenMin,
-      slaCloseMin: _slaCheckinCloseMin,
-    );
     if (_isFormReadOnly) return;
-    if (missing.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Champs requis manquants (${missing.length}) : ${missing.take(5).join(", ")}${missing.length > 5 ? "..." : ""}',
-          ),
-          backgroundColor: const Color(0xFFB45309),
-          duration: const Duration(seconds: 4),
-        ),
+
+    String partialSuccessMsg = '';
+    if (partial) {
+      final arrMissing = _report.missingFieldsForArrivalPhase(
+        _profile,
+        hidden: _hiddenFields,
+        slaOpenMin: _slaCheckinOpenMin,
+        slaCloseMin: _slaCheckinCloseMin,
       );
-      return;
+      final depMissing = _report.missingFieldsForDeparturePhase(
+        _profile,
+        hidden: _hiddenFields,
+        slaOpenMin: _slaCheckinOpenMin,
+        slaCloseMin: _slaCheckinCloseMin,
+      );
+      final arrOk = arrMissing.isEmpty;
+      final depOk = depMissing.isEmpty;
+
+      if (!arrOk && !depOk) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Complétez entièrement un volet avant de valider : Arrivée (${arrMissing.length} manquant(s)) ou Départ (${depMissing.length} manquant(s)).',
+            ),
+            backgroundColor: const Color(0xFFB45309),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+        return;
+      }
+
+      if (arrOk && depOk) {
+        partialSuccessMsg =
+            'Volets Arrivée & Départ mémorisés. Utilisez Enregistrer pour clôturer.';
+      } else if (arrOk) {
+        partialSuccessMsg =
+            'Volet Arrivée validé et mémorisé — le volet Départ pourra être complété plus tard.';
+      } else {
+        partialSuccessMsg =
+            'Volet Départ validé et mémorisé — le volet Arrivée pourra être complété plus tard.';
+      }
+    } else {
+      final missing = _report.missingFieldsForProfile(
+        _profile,
+        hidden: _hiddenFields,
+        slaOpenMin: _slaCheckinOpenMin,
+        slaCloseMin: _slaCheckinCloseMin,
+      );
+      if (missing.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Champs requis manquants (${missing.length}) : ${missing.take(5).join(", ")}${missing.length > 5 ? "..." : ""}',
+            ),
+            backgroundColor: const Color(0xFFB45309),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+        return;
+      }
     }
 
     setState(() => _saving = true);
@@ -751,16 +814,182 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         if (_report.hasPisteData) _report.submittedByPiste = true;
       }
 
-      final targetKey = _reportKey;
+      var targetKey = _reportKey;
       final local = _report.toJson();
 
       // Rechercher une fiche existante correspondant exactement à targetKey (date + escale + N° Vol)
       await _loadDossiersList();
-      final targetGroup =
+      var targetGroup =
           _savedDossiers.cast<Map<String, dynamic>?>().firstWhere(
                 (r) => r != null && r['canonical_key'] == targetKey,
                 orElse: () => null,
               );
+
+      // Contrôle renforcé (Option 2) : si aucun dossier exact, détecter les doublons proches (ex: inversion TLJ/TJL)
+      if (targetGroup == null) {
+        final similarRows = FlightReportData.findSimilarDossiers(
+          flightNumber: _report.flightNumber,
+          flightDate: _report.flightDate,
+          ville: _selectedCity,
+          dossiers: _savedDossiers,
+        );
+        if (similarRows.isNotEmpty) {
+          if (mounted) setState(() => _saving = false);
+          final firstSim = similarRows.first;
+          final firstSimNum =
+              (firstSim['flight_number'] ?? '').toString().trim();
+          final currentNum = _report.flightNumber.trim().toUpperCase();
+          final currentDate = _report.flightDate.trim();
+          if (!mounted) return;
+          final choice = await showDialog<String>(
+            context: context,
+            barrierDismissible: false,
+            builder: (dCtx) {
+              Widget svcTag(String lbl, bool ok) => Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: ok
+                          ? const Color(0xFFDCFCE7)
+                          : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: ok
+                            ? const Color(0xFF16A34A)
+                            : const Color(0xFFCBD5E1),
+                        width: 0.7,
+                      ),
+                    ),
+                    child: Text(
+                      lbl,
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: ok
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  );
+              return AlertDialog(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                title: const Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        color: Color(0xFFD97706), size: 22),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Contrôle doublon détecté',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: _navy,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 440,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Le numéro saisi « $currentNum » est très proche d’un dossier déjà ouvert le $currentDate. Souhaitez-vous fusionner votre saisie dans ce dossier existant ?',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF334155),
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ...similarRows.take(3).map((sr) {
+                        final sNum = (sr['flight_number'] ?? '').toString();
+                        final sMode =
+                            (sr['op_mode'] ?? 'turnaround').toString();
+                        final sParsed = FlightReportData.fromJson(
+                          Map<String, dynamic>.from(sr['payload'] ?? {}),
+                        );
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B),
+                              width: 0.9,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              _opModeIcons(sMode),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  sNum,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: _navy,
+                                  ),
+                                ),
+                              ),
+                              svcTag('Pass', sParsed.hasPassageData),
+                              const SizedBox(width: 4),
+                              svcTag('Ops', sParsed.hasOpsData),
+                              const SizedBox(width: 4),
+                              svcTag('Piste', sParsed.hasPisteData),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dCtx, 'cancel'),
+                    child: const Text('Annuler'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(dCtx, 'create'),
+                    child: const Text('Créer quand même'),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () => Navigator.pop(dCtx, 'join'),
+                    icon: const Icon(Icons.link_rounded, size: 16),
+                    label: Text('Rejoindre $firstSimNum'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFD97706),
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+          if (choice == null || choice == 'cancel') return;
+          if (mounted) setState(() => _saving = true);
+          if (choice == 'join') {
+            _report.flightNumber = firstSimNum;
+            local['flightNumber'] = firstSimNum;
+            targetKey = (firstSim['canonical_key'] ??
+                    FlightReportData.canonicalReportKey(
+                      flightDate: _report.flightDate,
+                      ville: _selectedCity,
+                      flightNumber: firstSimNum,
+                    ))
+                .toString();
+            targetGroup = firstSim;
+          }
+        }
+      }
 
       Map<String, dynamic> merged;
       final keysToCleanup = <String>{..._loadedSourceKeys};
@@ -800,6 +1029,30 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         base['lockedBy'] = _report.lockedBy ?? base['lockedBy'];
         base['isArchived'] = _report.isArchived || (base['isArchived'] == true);
         base['archivedBy'] = _report.archivedBy ?? base['archivedBy'];
+        merged = base;
+      } else if (partial && targetGroup != null) {
+        // Sauvegarde partielle REP/DEX/Admin : préserver les valeurs déjà renseignées de l'autre volet
+        keysToCleanup
+            .addAll(List<String>.from(targetGroup['source_keys'] ?? const []));
+        final base = Map<String, dynamic>.from(targetGroup['payload'] ?? {});
+        for (final entry in local.entries) {
+          final k = entry.key;
+          final v = entry.value;
+          if (_kListPayloadKeys.contains(k)) {
+            if (_dirtyKeys.contains(k) || (v is List && v.isNotEmpty)) {
+              base[k] = v;
+            }
+          } else if (v is bool) {
+            base[k] = (base[k] == true) || v;
+          } else if (_dirtyKeys.contains(k) ||
+              (v != null && v.toString().trim().isNotEmpty && v.toString().trim() != 'N/A')) {
+            base[k] = v;
+          }
+        }
+        base['ville'] = _selectedCity;
+        base['flightDate'] = _report.flightDate;
+        base['flightNumber'] = _report.flightNumber;
+        base['opMode'] = _report.opMode.name;
         merged = base;
       } else if (targetGroup != null &&
           _loadedReportKey != null &&
@@ -856,15 +1109,37 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
 
       await _loadDossiersList();
       if (!mounted) return;
-      setState(() => _resetToBlankReport());
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Dossier enregistré dans la colonne de droite. Formulaire réinitialisé.'),
-          backgroundColor: Color(0xFF15803D),
-          duration: Duration(seconds: 3),
-        ),
-      );
+      if (partial) {
+        final savedDate = mergedReport.flightDate.trim().isEmpty
+            ? 'Sans date'
+            : mergedReport.flightDate.trim();
+        setState(() {
+          _loadedReportKey = targetKey;
+          _loadedSourceKeys = [targetKey];
+          _expandedDateKey = savedDate;
+          _dirtyKeys.clear();
+          _report = mergedReport;
+          _lastSyncedJson = mergedReport.toJson();
+          _bumpStatus();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(partialSuccessMsg),
+            backgroundColor: const Color(0xFF15803D),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      } else {
+        setState(() => _resetToBlankReport(collapseDates: true));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Dossier enregistré dans la colonne de droite. Formulaire réinitialisé.'),
+            backgroundColor: Color(0xFF15803D),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1338,8 +1613,11 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                                     flightDate: today,
                                   )
                                 : FlightReportData.fromJson(_report.toJson());
-                            final updated =
-                                await showFlightInitDialog(context, draftSource);
+                            final updated = await showFlightInitDialog(
+                              context,
+                              draftSource,
+                              existingDossiers: _savedDossiers,
+                            );
                             if (updated == null || !mounted) return;
                             updated.ville = _selectedCity;
 
@@ -1355,7 +1633,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                             setState(() {
                               if (match != null &&
                                   (_loadedReportKey == null || _isFormReadOnly)) {
-                                _applyRowToReport(match);
+                                _applyRowToReport(match, expandDate: true);
                                 _report.applyOpMode(updated.opMode);
                                 _resetControllers();
                                 _bumpStatus();
@@ -1857,7 +2135,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
               ),
             ),
             _BounceTap(
-              onTap: () => setState(() => _resetToBlankReport()),
+              onTap: () => setState(() => _resetToBlankReport(collapseDates: true)),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                 decoration: BoxDecoration(
@@ -1885,195 +2163,538 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                   ),
                 )
               : ListView(
-                  padding: const EdgeInsets.all(6),
-                  children: byDate.entries.map((entry) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Text(
-                            entry.key,
-                            style: const TextStyle(
-                              color: _navy,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        ...entry.value.map((row) {
-                          final locked = row['is_locked'] == true;
-                          final archived = row['is_archived'] == true;
-                          final num = (row['flight_number'] ?? 'N/A').toString();
-                          final active = row['canonical_key'] == _reportKey ||
-                              row['report_key'] == _reportKey;
-                          final opName =
-                              (row['op_mode'] ?? 'turnaround').toString();
-                          final dObj = FlightReportData.fromJson(
-                            Map<String, dynamic>.from(row['payload'] ?? {}),
-                          );
-                          final comp = dObj.sectionCompletionMap(
-                            hidden: _hiddenFields,
-                            slaOpenMin: _slaCheckinOpenMin,
-                            slaCloseMin: _slaCheckinCloseMin,
-                          );
-                          final missingServices = <String>[
-                            if (!dObj.hasPassageData) 'Passage',
-                            if (!dObj.hasOpsData) 'Ops',
-                            if (!dObj.hasPisteData) 'Piste',
-                          ];
-                          final isUnsynced =
-                              _isRepOrDex && missingServices.isNotEmpty;
-                          final syncWarning = !isUnsynced
-                              ? null
-                              : (missingServices.length == 1
-                                  ? 'No match for $num ${missingServices.first}'
-                                  : 'No match for $num ${missingServices.join(' & ')}. Unable to sync');
+                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+                  children: () {
+                    final Map<String, List<MapEntry<String, List<Map<String, dynamic>>>>>
+                        byMonth = {};
+                    for (final entry in byDate.entries) {
+                      final mKey =
+                          FlightReportData.monthKeyFromDate(entry.key);
+                      byMonth.putIfAbsent(mKey, () => []).add(entry);
+                    }
 
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: _BounceTap(
-                              onTap: () {
-                                setState(() => _applyRowToReport(row));
-                                _notifyIfLockedOrArchived();
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 5,
-                                ),
+                    final items = <Widget>[];
+                    for (final monthEntry in byMonth.entries) {
+                      final mKey = monthEntry.key;
+                      final dateEntries = monthEntry.value;
+                      final monthFlightsCount = dateEntries.fold<int>(
+                        0,
+                        (sum, e) => sum + e.value.length,
+                      );
+                      final monthLabel =
+                          FlightReportData.formatMonthHeaderFr(mKey);
+                      final isFirst = items.isEmpty;
+
+                      items.add(
+                        Container(
+                          margin: EdgeInsets.only(
+                            top: isFirst ? 2 : 10,
+                            bottom: 6,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [
+                                Color(0xFF0F172A),
+                                Color(0xFF1E3A5F),
+                              ],
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                            ),
+                            borderRadius: BorderRadius.circular(7),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _navy.withOpacity(0.14),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1.5),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(3),
                                 decoration: BoxDecoration(
-                                  color: active
-                                      ? (isUnsynced
-                                          ? const Color(0xFFFED7AA)
-                                          : _skyBg)
-                                      : (isUnsynced
-                                          ? const Color(0xFFFFF7ED)
-                                          : const Color(0xFFF8FAFC)),
-                                  borderRadius: BorderRadius.circular(5),
-                                  border: Border.all(
-                                    color: active
-                                        ? _navy
-                                        : (isUnsynced
-                                            ? const Color(0xFFEA580C)
-                                            : _border),
-                                    width: active || isUnsynced ? 1.1 : 0.7,
+                                  color: Colors.white.withOpacity(0.14),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Icon(
+                                  Icons.calendar_month_rounded,
+                                  size: 11.5,
+                                  color: Color(0xFFFBBF24),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  monthLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.8,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.7,
                                   ),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(children: [
-                                      _opModeIcons(opName),
-                                      const SizedBox(width: 4),
-                                      Expanded(
-                                        child: Text(
-                                          num,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: isUnsynced
-                                                ? const Color(0xFF9A3412)
-                                                : _navy,
+                              ),
+                              Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 5),
+                                width: 16,
+                                height: 1,
+                                color: Colors.white.withOpacity(0.28),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5.5,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFBBF24).withOpacity(0.2),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: const Color(0xFFFBBF24)
+                                        .withOpacity(0.55),
+                                    width: 0.6,
+                                  ),
+                                ),
+                                child: Text(
+                                  '$monthFlightsCount vol${monthFlightsCount > 1 ? 's' : ''}',
+                                  style: const TextStyle(
+                                    color: Color(0xFFFDE68A),
+                                    fontSize: 8.4,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+
+                      for (final entry in dateEntries) {
+                        final dateKey = entry.key;
+                        final rows = entry.value;
+                        final isExpanded = _expandedDateKey == dateKey;
+                        final hasActiveInside = rows.any((r) =>
+                            r['canonical_key'] == _reportKey ||
+                            r['report_key'] == _reportKey);
+                        final unsyncedCount = _isRepOrDex
+                            ? rows.where((r) {
+                                final dTmp = FlightReportData.fromJson(
+                                  Map<String, dynamic>.from(r['payload'] ?? {}),
+                                );
+                                return !dTmp.hasPassageData ||
+                                    !dTmp.hasOpsData ||
+                                    !dTmp.hasPisteData;
+                              }).length
+                            : 0;
+
+                        items.add(
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            decoration: BoxDecoration(
+                              color: isExpanded
+                                  ? const Color(0xFFF8FAFC)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isExpanded
+                                    ? _navy
+                                    : (hasActiveInside
+                                        ? const Color(0xFF0284C7)
+                                        : (unsyncedCount > 0
+                                            ? const Color(0xFFFDBA74)
+                                            : const Color(0xFFCBD5E1))),
+                                width: isExpanded ? 1.25 : 0.9,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black
+                                      .withOpacity(isExpanded ? 0.08 : 0.03),
+                                  blurRadius: isExpanded ? 6 : 2,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Material(
+                                  color: isExpanded
+                                      ? const Color(0xFFEFF6FF)
+                                      : const Color(0xFFF8FAFC),
+                                  child: InkWell(
+                                    onTap: () {
+                                      setState(() {
+                                        _expandedDateKey =
+                                            isExpanded ? null : dateKey;
+                                      });
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          left: BorderSide(
+                                            color: isExpanded
+                                                ? _navy
+                                                : (unsyncedCount > 0
+                                                    ? const Color(0xFFEA580C)
+                                                    : const Color(0xFF94A3B8)),
+                                            width: 3,
                                           ),
+                                          bottom: isExpanded
+                                              ? const BorderSide(
+                                                  color: Color(0xFFCBD5E1),
+                                                  width: 0.7,
+                                                )
+                                              : BorderSide.none,
                                         ),
                                       ),
-                                      if (locked)
-                                        const Padding(
-                                          padding: EdgeInsets.only(right: 3),
-                                          child: Icon(
-                                            Icons.lock,
-                                            size: 12,
-                                            color: Color(0xFFB91C1C),
-                                          ),
-                                        )
-                                      else if (archived)
-                                        const Padding(
-                                          padding: EdgeInsets.only(right: 3),
-                                          child: Icon(
-                                            Icons.archive,
-                                            size: 12,
-                                            color: Color(0xFF0284C7),
-                                          ),
-                                        ),
-                                      InkWell(
-                                        onTap: () => _deleteDossier(row),
-                                        child: Tooltip(
-                                          message: (locked || archived)
-                                              ? 'Dossier verrouillé / archivé'
-                                              : 'Supprimer ce dossier',
-                                          child: Icon(
-                                            Icons.delete_outline,
-                                            size: 13,
-                                            color: (locked || archived)
-                                                ? Colors.black26
-                                                : const Color(0xFFDC2626),
-                                          ),
-                                        ),
-                                      ),
-                                    ]),
-                                    if (_isRepOrDex) ...[
-                                      const SizedBox(height: 3),
-                                      Wrap(
-                                        spacing: 6,
+                                      child: Row(
                                         children: [
-                                          _serviceDot(
-                                            'Pass',
-                                            comp['Passage'] == true,
-                                            dObj.hasPassageData,
+                                          Icon(
+                                            Icons.calendar_today_rounded,
+                                            size: 11.5,
+                                            color: isExpanded
+                                                ? _navy
+                                                : const Color(0xFF475569),
                                           ),
-                                          _serviceDot(
-                                            'Ops',
-                                            comp['Ops'] == true,
-                                            dObj.hasOpsData,
-                                          ),
-                                          _serviceDot(
-                                            'Piste',
-                                            comp['Piste'] == true,
-                                            dObj.hasPisteData,
-                                          ),
-                                        ],
-                                      ),
-                                      if (syncWarning != null) ...[
-                                        const SizedBox(height: 3),
-                                        Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            const Padding(
-                                              padding: EdgeInsets.only(top: 1),
-                                              child: Icon(
-                                                Icons.warning_amber_rounded,
-                                                size: 11,
-                                                color: Color(0xFFC2410C),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              dateKey,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: isExpanded
+                                                    ? _navy
+                                                    : const Color(0xFF1E293B),
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.2,
                                               ),
                                             ),
-                                            const SizedBox(width: 3),
-                                            Expanded(
-                                              child: Text(
-                                                syncWarning,
-                                                style: const TextStyle(
-                                                  fontSize: 9,
-                                                  height: 1.2,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: Color(0xFFC2410C),
+                                          ),
+                                          if (unsyncedCount > 0) ...[
+                                            Tooltip(
+                                              message:
+                                                  '$unsyncedCount dossier(s) incomplet(s) / non sync',
+                                              child: Container(
+                                                margin:
+                                                    const EdgeInsets.only(right: 4),
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 4.5,
+                                                  vertical: 1.5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFFFEDD5),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                  border: Border.all(
+                                                    color: const Color(0xFFEA580C),
+                                                    width: 0.6,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  '!$unsyncedCount',
+                                                  style: const TextStyle(
+                                                    fontSize: 8.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xFFC2410C),
+                                                  ),
                                                 ),
                                               ),
                                             ),
                                           ],
-                                        ),
-                                      ],
-                                    ],
-                                  ],
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5.5,
+                                              vertical: 1.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isExpanded
+                                                  ? _navy
+                                                  : const Color(0xFFE2E8F0),
+                                              borderRadius: BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              '${rows.length}',
+                                              style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w800,
+                                                color: isExpanded
+                                                    ? Colors.white
+                                                    : _navy,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          AnimatedRotation(
+                                            turns: isExpanded ? 0.5 : 0.0,
+                                            duration:
+                                                const Duration(milliseconds: 180),
+                                            child: Icon(
+                                              Icons.keyboard_arrow_down_rounded,
+                                              size: 16,
+                                              color: isExpanded
+                                                  ? _navy
+                                                  : const Color(0xFF64748B),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                AnimatedSize(
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: Curves.easeOutCubic,
+                                  alignment: Alignment.topCenter,
+                                  child: isExpanded
+                                      ? Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            5,
+                                            6,
+                                            5,
+                                            2,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: rows.map((row) {
+                                              final locked = row['is_locked'] == true;
+                                              final archived =
+                                                  row['is_archived'] == true;
+                                              final num =
+                                                  (row['flight_number'] ?? 'N/A')
+                                                      .toString();
+                                              final active =
+                                                  row['canonical_key'] ==
+                                                          _reportKey ||
+                                                      row['report_key'] == _reportKey;
+                                              final opName =
+                                                  (row['op_mode'] ?? 'turnaround')
+                                                      .toString();
+                                              final dObj = FlightReportData.fromJson(
+                                                Map<String, dynamic>.from(
+                                                    row['payload'] ?? {}),
+                                              );
+                                              final comp =
+                                                  dObj.sectionCompletionMap(
+                                                hidden: _hiddenFields,
+                                                slaOpenMin: _slaCheckinOpenMin,
+                                                slaCloseMin: _slaCheckinCloseMin,
+                                              );
+                                              final missingServices = <String>[
+                                                if (!dObj.hasPassageData) 'Passage',
+                                                if (!dObj.hasOpsData) 'Ops',
+                                                if (!dObj.hasPisteData) 'Piste',
+                                              ];
+                                              final isUnsynced = _isRepOrDex &&
+                                                  missingServices.isNotEmpty;
+                                              final syncWarning = !isUnsynced
+                                                  ? null
+                                                  : (missingServices.length == 1
+                                                      ? 'No match for $num ${missingServices.first}'
+                                                      : 'No match for $num ${missingServices.join(' & ')}. Unable to sync');
+
+                                              return Padding(
+                                                padding:
+                                                    const EdgeInsets.only(bottom: 4),
+                                                child: _BounceTap(
+                                                  onTap: () {
+                                                    setState(() => _applyRowToReport(
+                                                        row,
+                                                        expandDate: true));
+                                                    _notifyIfLockedOrArchived();
+                                                  },
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 5,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: active
+                                                          ? (isUnsynced
+                                                              ? const Color(
+                                                                  0xFFFED7AA)
+                                                              : _skyBg)
+                                                          : (isUnsynced
+                                                              ? const Color(
+                                                                  0xFFFFF7ED)
+                                                              : Colors.white),
+                                                      borderRadius:
+                                                          BorderRadius.circular(5),
+                                                      border: Border.all(
+                                                        color: active
+                                                            ? _navy
+                                                            : (isUnsynced
+                                                                ? const Color(
+                                                                    0xFFEA580C)
+                                                                : _border),
+                                                        width: active || isUnsynced
+                                                            ? 1.1
+                                                            : 0.7,
+                                                      ),
+                                                    ),
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment.start,
+                                                      children: [
+                                                        Row(children: [
+                                                          _opModeIcons(opName),
+                                                          const SizedBox(width: 4),
+                                                          Expanded(
+                                                            child: Text(
+                                                              num,
+                                                              overflow: TextOverflow
+                                                                  .ellipsis,
+                                                              style: TextStyle(
+                                                                fontSize: 11,
+                                                                fontWeight:
+                                                                    FontWeight.w700,
+                                                                color: isUnsynced
+                                                                    ? const Color(
+                                                                        0xFF9A3412)
+                                                                    : _navy,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          if (locked)
+                                                            const Padding(
+                                                              padding:
+                                                                  EdgeInsets.only(
+                                                                      right: 3),
+                                                              child: Icon(
+                                                                Icons.lock,
+                                                                size: 12,
+                                                                color:
+                                                                    Color(0xFFB91C1C),
+                                                              ),
+                                                            )
+                                                          else if (archived)
+                                                            const Padding(
+                                                              padding:
+                                                                  EdgeInsets.only(
+                                                                      right: 3),
+                                                              child: Icon(
+                                                                Icons.archive,
+                                                                size: 12,
+                                                                color:
+                                                                    Color(0xFF0284C7),
+                                                              ),
+                                                            ),
+                                                          InkWell(
+                                                            onTap: () =>
+                                                                _deleteDossier(row),
+                                                            child: Tooltip(
+                                                              message: (locked ||
+                                                                      archived)
+                                                                  ? 'Dossier verrouillé / archivé'
+                                                                  : 'Supprimer ce dossier',
+                                                              child: Icon(
+                                                                Icons.delete_outline,
+                                                                size: 13,
+                                                                color: (locked ||
+                                                                        archived)
+                                                                    ? Colors.black26
+                                                                    : const Color(
+                                                                        0xFFDC2626),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ]),
+                                                        if (_isRepOrDex) ...[
+                                                          const SizedBox(height: 3),
+                                                          Wrap(
+                                                            spacing: 6,
+                                                            children: [
+                                                              _serviceDot(
+                                                                'Pass',
+                                                                comp['Passage'] ==
+                                                                    true,
+                                                                dObj.hasPassageData,
+                                                              ),
+                                                              _serviceDot(
+                                                                'Ops',
+                                                                comp['Ops'] == true,
+                                                                dObj.hasOpsData,
+                                                              ),
+                                                              _serviceDot(
+                                                                'Piste',
+                                                                comp['Piste'] == true,
+                                                                dObj.hasPisteData,
+                                                              ),
+                                                            ],
+                                                          ),
+                                                          if (syncWarning !=
+                                                              null) ...[
+                                                            const SizedBox(height: 3),
+                                                            Row(
+                                                              crossAxisAlignment:
+                                                                  CrossAxisAlignment
+                                                                      .start,
+                                                              children: [
+                                                                const Padding(
+                                                                  padding:
+                                                                      EdgeInsets.only(
+                                                                          top: 1),
+                                                                  child: Icon(
+                                                                    Icons
+                                                                        .warning_amber_rounded,
+                                                                    size: 11,
+                                                                    color: Color(
+                                                                        0xFFC2410C),
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                    width: 3),
+                                                                Expanded(
+                                                                  child: Text(
+                                                                    syncWarning,
+                                                                    style:
+                                                                        const TextStyle(
+                                                                      fontSize: 9,
+                                                                      height: 1.2,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w700,
+                                                                      color: Color(
+                                                                          0xFFC2410C),
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ],
+                                                        ],
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            }).toList(),
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
                             ),
-                          );
-                        }),
-                      ],
-                    );
-                  }).toList(),
+                          ),
+                        );
+                      }
+                    }
+                    return items;
+                  }(),
                 ),
         ),
       ]),
@@ -2089,6 +2710,38 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
       'rep_dex' => ['Passage', 'Ops', 'Piste'],
       _ => <String>[],
     };
+
+    final showPartialValidate =
+        _report.opMode == FlightOpMode.turnaround && _profile != 'none';
+    final arrMissing = showPartialValidate
+        ? _report.missingFieldsForArrivalPhase(
+            _profile,
+            hidden: _hiddenFields,
+            slaOpenMin: _slaCheckinOpenMin,
+            slaCloseMin: _slaCheckinCloseMin,
+          )
+        : const <String>[];
+    final depMissing = showPartialValidate
+        ? _report.missingFieldsForDeparturePhase(
+            _profile,
+            hidden: _hiddenFields,
+            slaOpenMin: _slaCheckinOpenMin,
+            slaCloseMin: _slaCheckinCloseMin,
+          )
+        : const <String>[];
+    final canPartialValidate = showPartialValidate &&
+        !_saving &&
+        !_isFormReadOnly &&
+        (arrMissing.isEmpty || depMissing.isEmpty);
+    final validateTooltip = _isFormReadOnly
+        ? 'Dossier verrouillé / archivé'
+        : (arrMissing.isEmpty && depMissing.isEmpty
+            ? 'Mémoriser les volets Arrivée et Départ'
+            : (arrMissing.isEmpty
+                ? 'Mémoriser le volet Arrivée seul (Départ à compléter plus tard)'
+                : (depMissing.isEmpty
+                    ? 'Mémoriser le volet Départ seul (Arrivée à compléter plus tard)'
+                    : 'Complétez entièrement Arrivée (${arrMissing.length} rest.) ou Départ (${depMissing.length} rest.) pour valider')));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2179,6 +2832,20 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
               ),
             );
           }),
+          if (showPartialValidate)
+            Tooltip(
+              message: validateTooltip,
+              child: _topPill(
+                _saving ? Icons.hourglass_top : Icons.task_alt_rounded,
+                'Valider',
+                const Color(0xFF31475C)
+                    .withOpacity(canPartialValidate ? 1.0 : 0.72),
+                Colors.white,
+                (_saving || _isFormReadOnly)
+                    ? null
+                    : _validatePartialTurnaround,
+              ),
+            ),
         ],
       ),
     );
@@ -2454,15 +3121,96 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
         padding: const EdgeInsets.all(6),
         child: FocusTraversalGroup(
           policy: OrderedTraversalPolicy(),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (var i = 0; i < cells.length; i++)
-                FocusTraversalOrder(
-                  order: NumericFocusOrder(i.toDouble()),
-                  child: cells[i],
-                ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < cells.length; i++)
+                    FocusTraversalOrder(
+                      order: NumericFocusOrder(i.toDouble()),
+                      child: cells[i],
+                    ),
+                ],
+              ),
+              ValueListenableBuilder<int>(
+                valueListenable: _statusRevision,
+                builder: (_, __, ___) {
+                  final similar = FlightReportData.findSimilarDossiers(
+                    flightNumber: _report.flightNumber,
+                    flightDate: _report.flightDate,
+                    ville: _selectedCity,
+                    dossiers: _savedDossiers,
+                  );
+                  if (similar.isEmpty) return const SizedBox.shrink();
+                  final firstSim = similar.first;
+                  final firstNum =
+                      (firstSim['flight_number'] ?? '').toString().trim();
+                  return Container(
+                    margin: const EdgeInsets.only(top: 7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: const Color(0xFFD97706),
+                        width: 0.9,
+                      ),
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 15,
+                          color: Color(0xFFB45309),
+                        ),
+                        Text(
+                          'Vol similaire détecté le ${_report.flightDate} : « $firstNum » (risque d’erreur de frappe)',
+                          style: const TextStyle(
+                            color: Color(0xFF92400E),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        ElevatedButton.icon(
+                          onPressed: () {
+                            setState(
+                              () => _applyRowToReport(
+                                firstSim,
+                                expandDate: true,
+                              ),
+                            );
+                            _notifyIfLockedOrArchived();
+                          },
+                          icon: const Icon(Icons.link_rounded, size: 13),
+                          label: Text('Rejoindre $firstNum'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFD97706),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            minimumSize: const Size(0, 24),
+                            textStyle: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -5368,7 +6116,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
 
     return _rowShell(
       zebra,
-      'Utilisation minibus VIP',
+      'Utilisation minibus VIP / Nbre de rotations',
       FocusTraversalGroup(
         policy: OrderedTraversalPolicy(),
         child: Row(
@@ -6365,7 +7113,7 @@ class _FlightReportScreenState extends State<FlightReportScreen> {
                       ),
                       onTap: () {
                         Navigator.pop(ctx);
-                        setState(() => _applyRowToReport(r));
+                        setState(() => _applyRowToReport(r, expandDate: true));
                         _notifyIfLockedOrArchived();
                       },
                     );

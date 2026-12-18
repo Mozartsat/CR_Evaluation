@@ -355,7 +355,7 @@ class FlightReportPdfService {
       }
       addOpt(
         items,
-        'Utilisation minibus VIP',
+        'Utilisation minibus VIP / Nbre de rotations',
         fmtVipMinibus(
           d.vipMinibusArrRequired,
           d.vipMinibusArrRotations,
@@ -431,7 +431,7 @@ class FlightReportPdfService {
       }
       addOpt(
         items,
-        'Utilisation minibus VIP',
+        'Utilisation minibus VIP / Nbre de rotations',
         fmtVipMinibus(
           d.vipMinibusDepRequired,
           d.vipMinibusDepRotations,

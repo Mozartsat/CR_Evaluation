@@ -634,6 +634,189 @@ class FlightReportData {
         flightNumber: flightNumber,
       );
 
+  /// Extrait les identifiants cœur d'un N° de vol (chiffres + lettre(s) de suffixe),
+  /// en ignorant les préfixes compagnie (ex: TLJ/TJL/AF) et les séparateurs (/, -, _, espace).
+  /// Ex: "TLJ111A/222B" -> ["111A", "222B"], "TJL222B_111A" -> ["222B", "111A"].
+  static List<String> extractFlightCoreTokens(String raw) {
+    final cleaned = raw.trim().toUpperCase();
+    if (cleaned.isEmpty) return const [];
+
+    String normalizeToken(String digits, String suffix) {
+      final normDigits = digits.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+      return '$normDigits$suffix';
+    }
+
+    final tokens = <String>[];
+    final segments = cleaned
+        .split(RegExp(r'[^A-Z0-9]+'))
+        .where((s) => s.isNotEmpty);
+
+    final singleCoreRe = RegExp(r'^[A-Z]*(\d+)([A-Z]*)$');
+    final multiCoreRe = RegExp(r'(\d+)([A-Z]?)(?=\d|$|[A-Z]{2,}\d)');
+    final fallbackRe = RegExp(r'(\d+)([A-Z]*)');
+
+    for (final seg in segments) {
+      if (!RegExp(r'\d').hasMatch(seg)) continue; // Ignore un préfixe pur (ex: "TLJ")
+      final single = singleCoreRe.firstMatch(seg);
+      if (single != null) {
+        tokens.add(normalizeToken(single.group(1)!, single.group(2) ?? ''));
+        continue;
+      }
+      final multiMatches = multiCoreRe.allMatches(seg).toList();
+      if (multiMatches.isNotEmpty) {
+        for (final m in multiMatches) {
+          tokens.add(normalizeToken(m.group(1)!, m.group(2) ?? ''));
+        }
+        continue;
+      }
+      for (final m in fallbackRe.allMatches(seg)) {
+        tokens.add(normalizeToken(m.group(1)!, m.group(2) ?? ''));
+      }
+    }
+    return tokens;
+  }
+
+  /// Vrai uniquement si les deux numéros de vol partagent exactement les mêmes
+  /// identifiants cœur (ex: 111A & 222B), indépendamment du préfixe compagnie (TLJ/TJL),
+  /// des séparateurs (/, -, _, espace) et de l'ordre des tronçons (111A/222B vs 222B/111A).
+  static bool areFlightNumbersSimilar(String a, String b) {
+    final ca = compactFlightNumber(a);
+    final cb = compactFlightNumber(b);
+    if (ca.isEmpty || cb.isEmpty || ca == cb) return false;
+
+    final ta = extractFlightCoreTokens(a);
+    final tb = extractFlightCoreTokens(b);
+    if (ta.isEmpty || tb.isEmpty || ta.length != tb.length) return false;
+
+    final digitsCount = ta
+        .join()
+        .replaceAll(RegExp(r'[^0-9]'), '')
+        .length;
+    if (digitsCount < 2) return false;
+
+    final sa = List<String>.from(ta)..sort();
+    final sb = List<String>.from(tb)..sort();
+    for (var i = 0; i < sa.length; i++) {
+      if (sa[i] != sb[i]) return false;
+    }
+    return true;
+  }
+
+  /// Recherche les dossiers existants à la même date et escale partageant exactement
+  /// les mêmes identifiants cœur de vol (ex: 111A & 222B), même avec un préfixe,
+  /// séparateur ou ordre différent (ex: TJL222B/111A vs TLJ111A/222B).
+  static List<Map<String, dynamic>> findSimilarDossiers({
+    required String flightNumber,
+    required String flightDate,
+    required String ville,
+    required List<Map<String, dynamic>> dossiers,
+    String? excludeCanonicalKey,
+  }) {
+    final targetCompact = compactFlightNumber(flightNumber);
+    final targetTokens = extractFlightCoreTokens(flightNumber);
+    final normDate = normalizeFlightDate(flightDate);
+    if (targetCompact.isEmpty || targetTokens.isEmpty || normDate.isEmpty) {
+      return const [];
+    }
+
+    final digitsCount = targetTokens
+        .join()
+        .replaceAll(RegExp(r'[^0-9]'), '')
+        .length;
+    if (digitsCount < 2) return const [];
+
+    final normCity = ville.trim().toUpperCase();
+    final targetCanonical = canonicalReportKey(
+      flightDate: normDate,
+      ville: normCity,
+      flightNumber: flightNumber,
+    );
+
+    final matches = <({bool sameOrder, Map<String, dynamic> row})>[];
+    for (final row in dossiers) {
+      final rowDate = normalizeFlightDate(
+          (row['flight_date'] ?? (row['payload'] is Map ? row['payload']['flightDate'] : '') ?? '')
+              .toString());
+      if (rowDate != normDate) continue;
+
+      final rowCity = (row['ville'] ?? normCity).toString().trim().toUpperCase();
+      if (normCity.isNotEmpty && rowCity.isNotEmpty && rowCity != normCity) {
+        continue;
+      }
+
+      final rowNum = (row['flight_number'] ??
+              (row['payload'] is Map ? row['payload']['flightNumber'] : '') ??
+              '')
+          .toString()
+          .trim();
+      final rowCompact = compactFlightNumber(rowNum);
+      if (rowCompact.isEmpty || rowCompact == targetCompact) continue;
+
+      final rowCanonical = (row['canonical_key'] ??
+              canonicalReportKey(
+                flightDate: rowDate,
+                ville: rowCity,
+                flightNumber: rowNum,
+              ))
+          .toString();
+      if (rowCanonical == targetCanonical) continue;
+      if (excludeCanonicalKey != null && rowCanonical == excludeCanonicalKey) {
+        continue;
+      }
+
+      if (areFlightNumbersSimilar(flightNumber, rowNum)) {
+        final rowTokens = extractFlightCoreTokens(rowNum);
+        final sameOrder = rowTokens.length == targetTokens.length &&
+            List.generate(targetTokens.length, (i) => i)
+                .every((i) => rowTokens[i] == targetTokens[i]);
+        matches.add((sameOrder: sameOrder, row: row));
+      }
+    }
+
+    matches.sort((x, y) {
+      if (x.sameOrder != y.sameOrder) {
+        return x.sameOrder ? -1 : 1; // Même ordre (ex: TJL111A/222B) en priorité
+      }
+      final xn = (x.row['flight_number'] ?? '').toString();
+      final yn = (y.row['flight_number'] ?? '').toString();
+      return xn.compareTo(yn);
+    });
+    return matches.map((m) => m.row).toList();
+  }
+
+  /// Extrait la clé de mois YYYY-MM depuis une date ISO (fallback: 'Sans date')
+  static String monthKeyFromDate(String rawDate) {
+    final norm = normalizeFlightDate(rawDate);
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(norm)) {
+      return norm.substring(0, 7);
+    }
+    return 'Sans date';
+  }
+
+  /// Libellé de mois français en majuscules (ex: '2026-12' -> 'DÉCEMBRE 2026')
+  static String formatMonthHeaderFr(String monthKey) {
+    final m = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(monthKey.trim());
+    if (m == null) return 'SANS DATE';
+    const months = <String>[
+      'JANVIER',
+      'FÉVRIER',
+      'MARS',
+      'AVRIL',
+      'MAI',
+      'JUIN',
+      'JUILLET',
+      'AOÛT',
+      'SEPTEMBRE',
+      'OCTOBRE',
+      'NOVEMBRE',
+      'DÉCEMBRE',
+    ];
+    final year = m.group(1)!;
+    final idx = int.tryParse(m.group(2)!) ?? 0;
+    if (idx < 1 || idx > 12) return monthKey.toUpperCase();
+    return '${months[idx - 1]} $year';
+  }
+
   /// Met automatiquement N/A sur les champs inactifs et réouvre ceux redevenus actifs
   void applyOpMode(FlightOpMode nextMode) {
     opMode = nextMode;
@@ -1477,6 +1660,55 @@ class FlightReportData {
         'part6',
         'part5',
         'part8',
+        'part7',
+        'part9_ops',
+      ],
+      _ => <String>[],
+    };
+    return [
+      for (final s in sections)
+        ...missingFieldsForSection(s,
+            hidden: hidden, slaOpenMin: slaOpenMin, slaCloseMin: slaCloseMin),
+    ];
+  }
+
+  /// Champs manquants pour le volet Arrivée seul (sauvegarde partielle Turnaround)
+  List<String> missingFieldsForArrivalPhase(
+    String profile, {
+    Set<String> hidden = const {},
+    int slaOpenMin = 120,
+    int slaCloseMin = 40,
+  }) {
+    final sections = switch (profile) {
+      'supkp' => ['part1_basic', 'part4'],
+      'supops' => ['part1_basic', 'part6'],
+      'suppiste' => ['part1_basic', 'part8'],
+      'rep_dex' => ['part1_basic', 'part4', 'part6', 'part8'],
+      _ => <String>[],
+    };
+    return [
+      for (final s in sections)
+        ...missingFieldsForSection(s,
+            hidden: hidden, slaOpenMin: slaOpenMin, slaCloseMin: slaCloseMin),
+    ];
+  }
+
+  /// Champs manquants pour le volet Départ seul (sauvegarde partielle Turnaround)
+  List<String> missingFieldsForDeparturePhase(
+    String profile, {
+    Set<String> hidden = const {},
+    int slaOpenMin = 120,
+    int slaCloseMin = 40,
+  }) {
+    final sections = switch (profile) {
+      'supkp' => ['part1_basic', 'part2_passage', 'part3'],
+      'supops' => ['part1_basic', 'part5', 'part9_ops'],
+      'suppiste' => ['part1_basic', 'part7'],
+      'rep_dex' => [
+        'part1_basic',
+        'part2_passage',
+        'part3',
+        'part5',
         'part7',
         'part9_ops',
       ],
